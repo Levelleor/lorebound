@@ -4,7 +4,7 @@ import { readCreateResult, readCommitResult, readLibrary, readSnapshot, schemaVe
 import { readConnections, type SaveConnections } from './models';
 import { readNarration, type NarrationRequest, type SaveNarration } from './narration';
 import { readAuthorNotes, type AuthorNotes, type AuthorNotesRequest } from './authorNotes';
-import { readLorebook, readLoreEntry, type LorebookRequest, type LoreEntry } from './lorebook';
+import { readLorebook, readLoreEntry, sameLoreContent, type LorebookRequest, type LoreEntry } from './lorebook';
 import { announcePromptChange } from './promptChanges';
 
 interface WailsRuntime
@@ -42,7 +42,7 @@ export const host = {
   {
     const saved = readLoreEntry(await call('SaveLoreEntry', { ...request, entry }));
     if (saved.id !== entry.id || (saved.revision !== entry.revision && saved.revision !== entry.revision + 1)
-      || saved.kind !== entry.kind || saved.title !== entry.title || saved.description !== entry.description || saved.included !== entry.included)
+      || !sameLoreContent(saved, entry))
       throw new Error('unsupported_lorebook');
     announcePromptChange({ epoch: request.epoch, adventureId: request.adventureId });
     return saved;

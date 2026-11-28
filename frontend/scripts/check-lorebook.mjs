@@ -31,6 +31,10 @@ export async function exerciseLorebook(browser, base)
   const panel = page.getByRole('tabpanel', { name: 'Context', exact: true });
   const promptTotal = panel.locator('.prompt-total');
   const promptRow = name => panel.locator('.prompt-breakdown > div').filter({ has: page.getByText(name, { exact: true }) });
+  const activationRow = (title, target = panel) => target.getByRole('list', { name: 'Lorebook activation' })
+    .getByRole('listitem').filter({ has: page.getByText(title, { exact: true }) });
+  const activation = (target = page) => target.getByLabel('Story activation', { exact: true });
+  const triggers = (target = page) => target.getByLabel('Keywords and aliases', { exact: true });
   const estimate = text => Math.ceil(Buffer.byteLength(text) / 4);
   const drawer = (target = page) => target.getByRole('dialog', { name: 'Lorebook' });
   const open = async (target = page) =>
@@ -103,13 +107,17 @@ export async function exerciseLorebook(browser, base)
     await open();
     assert.equal(await page.getByLabel('Description', { exact: true }).inputValue(), original);
     await save();
-    const include = page.getByLabel('Include in Story generation');
-    assert.equal(await include.isChecked(), false, 'New entries start excluded');
-    await include.check();
+    assert.equal(await activation().inputValue(), 'exclude', 'New entries start excluded');
+    await activation().selectOption('automatic');
+    await button('Save entry').press('Enter');
+    await drawer().getByRole('alert').getByText(/at least one keyword/).waitFor();
+    assert.equal(await triggers().evaluate(element => element === document.activeElement), true);
+    await triggers().fill('observatory\nHill Tower');
     await save();
     await button('New entry').click();
     await page.getByLabel('Entry title').fill('Secret Shoal');
     await page.getByLabel('Description', { exact: true }).fill('An unselected passage of lore.');
+    await triggers().fill('observatory');
     await save();
 
     for (const [width, theme] of [[390, 'bright'], [768, 'dark'], [1024, 'bright'], [1440, 'dark']])
@@ -128,6 +136,8 @@ export async function exerciseLorebook(browser, base)
     assert.ok((await drawer().boundingBox()).width > widthBefore + 100);
     await close();
     await promptRow('Lorebook').waitFor();
+    await activationRow('Observatory').getByText('Matched “observatory” in player input').waitFor();
+    await activationRow('Secret Shoal').getByText(/Excluded/).waitFor();
     assert.deepEqual(await call('Read'), before, 'Saved lore does not change the story');
     assert.deepEqual(await call('ReadDraft', draftTarget), draft, 'Saved lore does not change drafts');
     assert.equal(await input.inputValue(), draft.text);
@@ -145,7 +155,8 @@ export async function exerciseLorebook(browser, base)
     const system = requests[0].messages[0].content;
     assert.ok(system.endsWith(first));
     assert.match(first, /\[Place\] Observatory\nThe roof opens precisely at dusk\./);
-    assert.doesNotMatch(system, /Secret Shoal|An unselected passage of lore/);
+    assert.doesNotMatch(system, /Secret Shoal|An unselected passage of lore|Hill Tower/);
+    await activationRow('Observatory', inspector).getByText(/Sent/).waitFor();
     assert.ok(!system.includes((await call('ReadLorebook')).entries[0].id));
     assert.deepEqual(await panel.locator('.prompt-breakdown dd').allTextContents(),
       [system.slice(0, -(first.length + 2)), '\n\n' + first, requests[0].messages[1].content].map(text => String(estimate(text))));
@@ -157,15 +168,23 @@ export async function exerciseLorebook(browser, base)
     await drawer(other).getByRole('button', { name: /Observatory/ }).click();
     const updated = 'The roof now opens before sunrise. The terrace stays in shadow until noon.';
     await other.getByLabel('Description', { exact: true }).fill(updated);
+    await triggers(other).fill('approach');
+    await activation(other).selectOption('exclude');
+    await save(other);
+    await activationRow('Observatory').getByText(/Excluded/).waitFor();
+    assert.equal(await triggers(other).inputValue(), 'approach');
+    await activation(other).selectOption('automatic');
     await save(other);
     await other.close();
     await promptRow('Lorebook').getByText(String(estimate('\n\n' + first.replace(original, updated))), { exact: true }).waitFor();
     assert.equal(await inspect(), first, 'An edit in another tab leaves the dispatched snapshot intact');
+    await activationRow('Observatory', inspector).getByText('Matched “observatory” in player input').waitFor();
     await button('Retry').click();
     await proposal.waitFor();
     const retried = await inspect();
     assert.match(retried, /The roof now opens before sunrise\./);
     assert.ok(requests[1].messages[0].content.endsWith(retried));
+    await activationRow('Observatory', inspector).getByText('Matched “approach” in player input').waitFor();
 
     overflow = true;
     await button('Retry').click();
@@ -205,10 +224,11 @@ export async function exerciseLorebook(browser, base)
     assert.equal(requests.length, 3, 'Stop fences the late lore read');
     assert.equal(await input.inputValue(), draft.text);
 
-    const key = await call('SaveLoreEntry', { ...request, entry: {
-      id: 'key', revision: 0, kind: 'object', title: '🗝 Key', description: '', included: false
+    const observatory = (await call('ReadLorebook')).entries.find(entry => entry.title === 'Observatory');
+    await call('SaveLoreEntry', { ...request, entry: { ...observatory, activation: 'include' } });
+    await call('SaveLoreEntry', { ...request, entry: {
+      id: 'key', revision: 0, kind: 'object', title: '🗝 Key', description: '', activation: 'include', triggers: []
     } });
-    await call('SaveLoreEntry', { ...request, entry: { ...key, included: true } });
     const savedLimits = async () => (await savedSettings()).profiles.find(value => value.id === profile.id).contextLimits;
     const preset = (target = page) => target.getByLabel('Context preset', { exact: true });
     const limit = (name, target = page) => target.getByLabel(`${name} (characters)`, { exact: true });
@@ -279,7 +299,7 @@ export async function exerciseLorebook(browser, base)
     await panel.getByText(/≈ .*12,000/).waitFor();
     await panel.getByText('3,200 tokens reserved for the reply in this preview.').waitFor();
     await panel.getByText(/Generation blocked · Player input/).waitFor();
-    await panel.getByText('Skipped lore: Observatory.').waitFor();
+    await activationRow('Observatory').getByText(/Character limit/).waitFor();
     await button('Generate continuation').click();
     await page.getByRole('alert').getByText(/player input section has .* its limit is 4/).waitFor();
     assert.equal(requests.length, 3, 'Over-limit input never reaches the provider');
@@ -297,8 +317,8 @@ export async function exerciseLorebook(browser, base)
     assert.doesNotMatch(budgeted, /Observatory|Secret Shoal/);
     assert.ok(requests[3].messages[0].content.endsWith(budgeted));
     assert.equal(await inspector.getByText('4 / 4 characters', { exact: true }).count(), 1);
-    await inspector.getByText('Lorebook entries skipped for space', { exact: true }).waitFor();
-    assert.equal((await call('ReadLorebook')).entries.filter(entry => entry.included).length, 2);
+    await activationRow('Observatory', inspector).getByText(/Character limit/).waitFor();
+    assert.equal((await call('ReadLorebook')).entries.filter(entry => entry.activation === 'include').length, 2);
 
     const settingsTab = await context.newPage();
     settingsTab.on('pageerror', error => errors.push(error.message));
@@ -309,7 +329,7 @@ export async function exerciseLorebook(browser, base)
     assert.equal((await savedLimits()).preset, 'low');
     assert.notEqual((await savedLimits()).lorebook, custom.lorebook);
     await promptRow('Lorebook').getByText(String(estimate('\n\n' + first.replace(original, updated) + '\n\n[Object] 🗝 Key')), { exact: true }).waitFor();
-    assert.equal(await panel.getByText('Skipped lore: Observatory.').count(), 0);
+    assert.equal(await activationRow('Observatory').getByText(/Character limit/).count(), 0);
     assert.equal(await inspect(), budgeted, 'Changing presets keeps the attempted snapshot intact');
     await button('Retry').click();
     await proposal.waitFor();
@@ -317,6 +337,13 @@ export async function exerciseLorebook(browser, base)
     assert.match(requests[4].messages[0].content, /Observatory/);
     await button('Accept turn').click();
     await page.locator('.accepted-turn').waitFor();
+
+    await open();
+    await drawer().getByRole('button', { name: /🗝 Key/ }).click();
+    await activation().selectOption('automatic');
+    await triggers().fill('brass shutters');
+    await save();
+    await close();
 
     await openModels(settingsTab);
     await limit('Accepted history', settingsTab).fill('34');
@@ -336,10 +363,12 @@ export async function exerciseLorebook(browser, base)
     await promptRow('Author notes').waitFor();
     await input.fill('Next.');
     await panel.getByText('Older story trimmed to its character limit.').waitFor();
+    await activationRow('🗝 Key').getByText('Matched “brass shutters” in latest accepted passage').waitFor();
     await button('Generate continuation').click();
     await proposal.waitFor();
     await inspect();
     assert.equal(requests[5].messages[1].content, 'Accepted story so far:\n\nwing open.');
+    assert.match(requests[5].messages[0].content, /🗝 Key/);
     await inspector.getByText(/Older accepted history was trimmed/).waitFor();
     assert.equal(await promptRow('Recent story').locator('dd').textContent(), String(estimate(requests[5].messages[1].content)));
     overflow = true;
@@ -362,7 +391,8 @@ export async function exerciseLorebook(browser, base)
     await openModels();
     await saveWindow(smallWindow, 3200);
     await panel.getByText('Older story trimmed to the estimated token budget.').waitFor();
-    await panel.getByText('Skipped lore: Observatory. Estimated token budget.').waitFor();
+    await activationRow('Observatory').getByText(/Estimated token budget/).waitFor();
+    await activationRow('🗝 Key').getByText(/Estimated token budget/).waitFor();
     await button('Generate continuation').click();
     await proposal.waitFor();
     assert.doesNotMatch(requests[7].messages[0].content, /Observatory|🗝 Key/);
@@ -384,11 +414,15 @@ export async function exerciseLorebook(browser, base)
     const [initial, retry] = requests.slice(8);
     assert.equal(retry.model, initial.model);
     assert.deepEqual(retry.messages[0], initial.messages[0]);
+    assert.match(initial.messages[0].content, /🗝 Key/);
+    assert.match(initial.messages[1].content, /brass shutters/);
+    assert.doesNotMatch(retry.messages[1].content, /brass shutters/);
     assert.deepEqual(retry.messages.at(-1), initial.messages.at(-1));
     assert.equal(estimate(initial.messages[1].content) - estimate(retry.messages[1].content), 5);
     assert.deepEqual(await call('Read'), savedStory);
     assert.equal(await input.inputValue(), 'Next.');
     await inspect();
+    await activationRow('🗝 Key', inspector).getByText('Matched “brass shutters” in latest accepted passage').waitFor();
     const attempts = inspector.locator('.story-request');
     await attempts.nth(0).locator('summary').click();
     await attempts.nth(0).getByText('Server reported 62 input tokens and a 60-token context window.').waitFor();

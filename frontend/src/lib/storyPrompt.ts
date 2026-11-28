@@ -85,7 +85,7 @@ export function prepareStoryPrompt(input: GenerationInput, narration: string, no
   const recentStory = optionalBudget === undefined ? history.text : trimHistoryToTokens(history.text, optionalBudget);
   const historyTokens = optionalBudget === undefined ? 0 : estimatePromptTokens(recentStory);
   const loreBudget = optionalBudget === undefined ? undefined : optionalBudget - historyTokens;
-  const lorebook = entries === undefined ? undefined : loreContext(entries, limits?.lorebook, loreBudget);
+  const lorebook = entries === undefined ? undefined : loreContext(entries, limits?.lorebook, loreBudget, playerInput, input.history.at(-1));
   const lore = lorebook?.text ? promptSeparator + lorebook.text : '';
   const sections: Record<StoryPromptSection, string> = { systemStyle, authorNotes, lorebook: lore, history: recentStory, playerInput };
   const messages: StoryPromptMessage[] = [{ role: 'system', content: systemStyle + authorNotes + lore }];

@@ -3,6 +3,7 @@
   import { contextSectionLabels } from './contextLimits';
   import { host } from './host';
   import { schemaVersion } from './library';
+  import LoreActivation from './LoreActivation.svelte';
   import type { LoreEntry } from './lorebook';
   import type { ModelProfile } from './models';
   import type { NarrationStyle } from './narration';
@@ -177,12 +178,10 @@
         <p class="prompt-warning">Required text is estimated at {number.format(preview.total)} tokens, above the input budget of {number.format(preview.budget.inputBudget)}.</p>
       {/if}
       <p class="supporting prompt-estimate">Token estimates exclude provider overhead.{preview.capacity === undefined ? ' Model limit unknown.' : ''}</p>
-      {#if preview.context?.historyTrimmed || preview.budget?.historyTrimmed || preview.skippedLore.length || preview.tokenSkippedLore.length || preview.context?.blocked}
+      {#if preview.context?.historyTrimmed || preview.budget?.historyTrimmed || preview.context?.blocked}
         <ul class="prompt-omissions">
           {#if preview.context?.historyTrimmed}<li>Older story trimmed to its character limit.</li>{/if}
           {#if preview.budget?.historyTrimmed}<li>Older story trimmed to the estimated token budget.</li>{/if}
-          {#each preview.skippedLore as entry}<li>Skipped lore: {entry.title}. Character limit.</li>{/each}
-          {#each preview.tokenSkippedLore as entry}<li>Skipped lore: {entry.title}. Estimated token budget.</li>{/each}
           {#if preview.context}
             {@const { counts, limits } = preview.context}
             {#each ['authorNotes', 'playerInput'] as section}
@@ -193,6 +192,10 @@
             {/each}
           {/if}
         </ul>
+      {/if}
+      {#if preview.loreActivation.length}
+        <h3>Lorebook activation</h3>
+        <LoreActivation entries={preview.loreActivation} />
       {/if}
     {/if}
   </div>
@@ -256,5 +259,6 @@
   .prompt-reply { margin: 18px 0 0; }
   .prompt-estimate { margin: 4px 0 0; }
   .prompt-warning { color: var(--foreground); font-size: 12px; }
+  h3 { margin: 16px 0 0; font: 600 12px/1.4 var(--font-ui); }
   .prompt-omissions { display: grid; gap: 6px; margin: 12px 0 0; padding-left: 16px; overflow-wrap: anywhere; color: var(--muted-foreground); font-size: 12px; }
 </style>

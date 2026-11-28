@@ -153,7 +153,7 @@ func TestContextLimitsUpgradeAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(dropContextBudgetColumns + `ALTER TABLE model_profiles DROP COLUMN context_limits; PRAGMA user_version=10`); err != nil {
+	if _, err := s.db.Exec(revertLorebookActivation + dropContextBudgetColumns + `ALTER TABLE model_profiles DROP COLUMN context_limits; PRAGMA user_version=10`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -199,7 +199,7 @@ func TestContextBudgetUpgradeAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(dropContextBudgetColumns + `PRAGMA user_version=11`); err != nil {
+	if _, err := s.db.Exec(revertLorebookActivation + dropContextBudgetColumns + `PRAGMA user_version=11`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

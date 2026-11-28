@@ -1,16 +1,21 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { host } from './host';
-  import { loreKinds, loreTitleLimit, loreDescriptionLimit, validLoreText, type LorebookRequest, type LoreEntry } from './lorebook';
+  import {
+    loreKinds, loreActivationModes, loreTitleLimit, loreDescriptionLimit, loreTriggerCount, loreTriggerLimit,
+    sameLoreContent, validLoreText, validLoreTriggers, type LorebookRequest, type LoreEntry
+  } from './lorebook';
 
   export let request: LorebookRequest;
   export let onOpenChange: (open: boolean) => void;
 
   let dialog: HTMLDialogElement;
   let titleInput: HTMLInputElement;
+  let triggerInput: HTMLTextAreaElement;
   let entries: LoreEntry[] = [];
   let saved: LoreEntry | null = null;
   let draft: LoreEntry | null = null;
+  let triggerText = '';
   let reading = false;
   let saving = false;
   let closing = false;
@@ -21,13 +26,14 @@
   let status = '';
 
   $: busy = reading || saving;
-  $: dirty = draft !== null && saved !== null && (draft.kind !== saved.kind || draft.title !== saved.title
-    || draft.description !== saved.description || draft.included !== saved.included);
+  $: triggers = triggerText.split(/\r?\n/u).map(line => line.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')).filter(Boolean);
+  $: dirty = draft !== null && saved !== null && !sameLoreContent({ ...draft, triggers }, saved);
 
   function edit(entry: LoreEntry | null)
   {
     saved = entry;
     draft = entry ? { ...entry } : null;
+    triggerText = entry?.triggers.join('\n') ?? '';
     error = '';
     status = '';
   }
@@ -73,7 +79,7 @@
 
   async function add()
   {
-    edit({ id: crypto.randomUUID(), revision: 0, kind: 'other', title: '', description: '', included: false });
+    edit({ id: crypto.randomUUID(), revision: 0, kind: 'other', title: '', description: '', activation: 'exclude', triggers: [] });
     await tick();
     titleInput.focus();
   }
@@ -98,12 +104,19 @@
       error = 'Use a description of up to 4,000 characters with valid text.';
       return;
     }
+    if (!validLoreTriggers(triggers) || (draft.activation === 'automatic' && !triggers.length))
+    {
+      error = triggers.length ? `Use up to ${loreTriggerCount} keywords or aliases of up to ${loreTriggerLimit} characters each.`
+        : 'Enter at least one keyword or alias for Automatic activation.';
+      triggerInput.focus();
+      return;
+    }
     saving = true;
     error = '';
     status = '';
     try
     {
-      const entry = await host.saveLoreEntry(request, { ...draft });
+      const entry = await host.saveLoreEntry(request, { ...draft, triggers });
       entries = entries.some(item => item.id === entry.id)
         ? entries.map(item => item.id === entry.id ? entry : item)
         : [...entries, entry];
@@ -141,7 +154,7 @@
               <button type="button" aria-current={draft?.id === entry.id ? 'true' : undefined}
                 disabled={busy || (dirty && draft?.id !== entry.id)} onclick={() => { if (draft?.id !== entry.id) edit(entry); }}>
                 <span class="entry-title">{entry.title}</span>
-                <span class="supporting">{loreKinds[entry.kind]} · {entry.included ? 'Included' : 'Excluded'}</span>
+                <span class="supporting">{loreKinds[entry.kind]} · {loreActivationModes[entry.activation]}</span>
               </button>
             </li>
           {/each}
@@ -163,11 +176,13 @@
           </select>
           <label for="lore-description">Description</label>
           <textarea id="lore-description" bind:value={draft.description} disabled={busy} rows="6"></textarea>
-          {#if draft.revision}
-            <label class="include"><input type="checkbox" bind:checked={draft.included} disabled={busy} /> Include in Story generation</label>
-          {:else}
-            <p class="supporting">New entries start excluded from Story generation.</p>
-          {/if}
+          <label for="lore-activation">Story activation</label>
+          <select id="lore-activation" bind:value={draft.activation} disabled={busy}>
+            {#each Object.entries(loreActivationModes) as [value, label]}<option {value}>{label}</option>{/each}
+          </select>
+          <label for="lore-triggers">Keywords and aliases</label>
+          <p id="lore-trigger-help" class="supporting trigger-help">One word or phrase per line. Automatic matches any of these in your input or the latest accepted passage.</p>
+          <textarea id="lore-triggers" bind:this={triggerInput} bind:value={triggerText} aria-describedby="lore-trigger-help" disabled={busy} rows="3"></textarea>
           <div class="editor-actions">
             <button type="submit" class="primary" disabled={busy || !dirty}>{saving ? 'Saving…' : 'Save entry'}</button>
             {#if dirty}<button type="button" disabled={busy} onclick={discard}>Discard edits</button>{/if}
@@ -175,7 +190,7 @@
           {#if status}<p class="saved" role="status">{status}</p>{/if}
         </form>
       {:else if loaded}
-        <p class="supporting">{entries.length ? 'Choose an entry to edit or change its inclusion.' : 'No Lorebook entries yet.'}</p>
+        <p class="supporting">{entries.length ? 'Choose an entry to edit its lore or activation.' : 'No Lorebook entries yet.'}</p>
       {/if}
     </section>
 
@@ -224,8 +239,8 @@
   form { padding: 0; border: 0; }
   input:not([type]), select, textarea { width: 100%; padding: 9px 10px; margin: 0 0 16px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); color: var(--foreground); font: inherit; }
   textarea { min-height: 120px; max-height: none; line-height: 1.55; }
-  .include { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-  .include input { width: auto; margin: 0; accent-color: var(--primary); }
+  .trigger-help { margin: 0 0 6px; }
+  #lore-triggers { min-height: 72px; }
   .saved { color: var(--success); }
   .drawer-width { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; margin: 0; padding: 8px 16px; border-top: 1px solid var(--sidebar-border); font-size: 12px; }
   .drawer-width input { max-width: 180px; margin: 0; padding: 0; accent-color: var(--primary); }

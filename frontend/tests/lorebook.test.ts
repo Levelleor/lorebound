@@ -5,12 +5,12 @@ import { generateLocal, type ModelProfile } from '../src/lib/models.ts';
 import type { GenerationDetails } from '../src/lib/generationDiagnostics.ts';
 import { estimatePromptTokens } from '../src/lib/contextLimits.ts';
 import { contextOverflow } from '../src/lib/modelTransport.ts';
-import type { StoryPromptMessage } from '../src/lib/storyPrompt.ts';
+import { prepareStoryPrompt, type StoryPromptMessage } from '../src/lib/storyPrompt.ts';
 
 const request = { schemaVersion: 4, epoch: 'epoch', adventureId: 'adventure' };
-const first: LoreEntry = { id: 'internal-observatory-id', revision: 1, kind: 'place', title: 'Observatory', description: 'The shutters open at dusk.', included: true };
-const excluded: LoreEntry = { ...first, id: 'internal-other-id', title: 'Secret Shoal', description: 'Unselected lore.', included: false };
-const second: LoreEntry = { ...first, id: 'internal-bell-id', kind: 'object', title: 'Bell', description: 'One toll.', included: true };
+const first: LoreEntry = { id: 'internal-observatory-id', revision: 1, kind: 'place', title: 'Observatory', description: 'The shutters open at dusk.', activation: 'include', triggers: [] };
+const excluded: LoreEntry = { ...first, id: 'internal-other-id', title: 'Secret Shoal', description: 'Unselected lore.', activation: 'exclude' };
+const second: LoreEntry = { ...first, id: 'internal-bell-id', kind: 'object', title: 'Bell', description: 'One toll.' };
 const profile: ModelProfile = { id: 'profile', name: 'Test connection', kind: 'custom', baseUrl: 'http://localhost:8081/v1', model: 'fixture', timeoutMs: 1000 };
 const input = { input: 'I head up the steps.', history: ['The sun is setting.'] };
 
@@ -23,7 +23,10 @@ test('Lorebook reads validate scope, identity and contents before generation', (
     { ...request, entries: [{ ...first, kind: 'constructor' }] },
     { ...request, entries: [{ ...first, revision: 0 }] },
     { ...request, entries: [{ ...first, description: '\ud800' }] },
-    { ...request, entries: [{ ...first, included: 1 }] }
+    { ...request, entries: [{ ...first, activation: 'unknown' }] },
+    { ...request, entries: [{ ...first, activation: 'automatic' }] },
+    { ...request, entries: [{ ...first, triggers: null }] },
+    { ...request, entries: [{ ...first, triggers: ['\ud800'] }] }
   ]) assert.throws(() => readLorebook(invalid, request), /unsupported_lorebook/);
 });
 
@@ -46,7 +49,48 @@ test('Generation sends saved selected lore in order and retains the exact dispat
   }, undefined, details => updates.push(details), undefined, 'Keep the pace steady.', entries);
   assert.match(expected.text, /\[Place\] Observatory\nThe shutters open at dusk\.\n\n\[Object\] Bell\nOne toll\./);
   assert.deepEqual(updates.map(update => update.lorebook), [expected, expected]);
-  assert.deepEqual(loreContext([excluded]), { requested: [], text: '' });
+  assert.deepEqual(loreContext([excluded]), { entries: [], text: '' });
+});
+
+test('Automatic lore matches only literal whole words and phrases in player input and the latest accepted passage', () =>
+{
+  const automatic: LoreEntry = { ...second, activation: 'automatic', triggers: ['Old Bell', 'C++', 'Café'] };
+  const entry = (trigger: string): LoreEntry => ({ ...automatic, id: trigger, title: trigger, triggers: [trigger] });
+  const prompt = prepareStoryPrompt({
+    input: 'The Old\tBELL! C++? Ashore ash_bell',
+    history: ['There was a sigil.', 'Cafe\u0301.']
+  }, '', '', [automatic, entry('ash'), entry('sigil'), { ...excluded, triggers: ['old bell'] }, first],
+  { preset: 'custom', history: 0, lorebook: 1000, authorNotes: 0, playerInput: 1000 });
+  assert.equal(prompt.sections.history, '');
+  assert.deepEqual(prompt.lorebook?.entries.map(({ title, result, matches }) => ({ title, result, matches })), [
+    { title: 'Observatory', result: 'included', matches: [] },
+    { title: 'Bell', result: 'included', matches: [
+      { trigger: 'Old Bell', source: 'input' }, { trigger: 'C++', source: 'input' }, { trigger: 'Café', source: 'passage' }
+    ] },
+    { title: 'Secret Shoal', result: 'excluded', matches: [{ trigger: 'old bell', source: 'input' }] }
+  ]);
+  assert.doesNotMatch(prompt.sections.lorebook, /Old Bell|C\+\+|Café|Secret Shoal/);
+
+  const unmatched = loreContext([automatic, entry('dusk')], undefined, undefined, 'bell');
+  assert.deepEqual(unmatched.entries, [], 'The entry title is not an implicit alias');
+  assert.deepEqual(loreContext([first, entry('dusk')]).entries.map(entry => entry.title), ['Observatory'], 'Lore descriptions cannot trigger other entries');
+});
+
+test('Manual includes spend the lore budget before automatic matches, with later whole entries still eligible', () =>
+{
+  const large: LoreEntry = { ...first, id: 'large', title: 'Large', activation: 'automatic', triggers: ['bell'], description: 'x'.repeat(500) };
+  const small: LoreEntry = { ...second, activation: 'automatic', triggers: ['bell'] };
+  const fit = loreContext([first, small], undefined, undefined, 'bell');
+  const limit = [...fit.text].length + 2;
+  const budgeted = loreContext([large, small, first], limit, undefined, 'bell');
+  assert.equal(budgeted.text, fit.text);
+  assert.deepEqual(budgeted.entries.map(entry => [entry.title, entry.result]), [
+    ['Observatory', 'included'], ['Large', 'characters'], ['Bell', 'included']
+  ]);
+  const onlyManual = loreContext([large, small, first], undefined, estimatePromptTokens(loreContext([first]).text + '\n\n'), 'bell');
+  assert.deepEqual(onlyManual.entries.map(entry => [entry.title, entry.result]), [
+    ['Observatory', 'included'], ['Large', 'tokens'], ['Bell', 'tokens']
+  ]);
 });
 
 test('Context overflow is actionable for compatible and native streams and redacts provider text', async () =>
@@ -97,17 +141,19 @@ test('A measured overflow retries once with a shorter history and the same other
   const sent: { model: string; messages: StoryPromptMessage[] }[] = [];
   const updates: GenerationDetails[] = [];
   const notes = 'Keep the lantern visible.';
+  const entry: LoreEntry = { ...first, activation: 'automatic', triggers: ['lantern'] };
   const result = await generateLocal(retryProfile, retryInput, new AbortController().signal, async (_url, options) =>
   {
     sent.push(JSON.parse(String(options?.body)));
     if (sent.length === 1) return Response.json(measuredOverflow(), { status: 400 });
     return Response.json({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'The lantern lights.' } }] });
-  }, undefined, details => updates.push(details), undefined, notes, [first]);
+  }, undefined, details => updates.push(details), undefined, notes, [entry]);
   assert.equal(result, 'The lantern lights.');
   assert.equal(sent.length, 2);
   const [initial, retry] = sent;
   assert.equal(initial.model, retry.model);
   assert.deepEqual(initial.messages[0], retry.messages[0]);
+  assert.match(initial.messages[0].content, /Observatory/);
   assert.deepEqual(initial.messages[2], retry.messages[2]);
   assert.equal(estimatePromptTokens(initial.messages[1].content) - estimatePromptTokens(retry.messages[1].content), 320);
   assert.match(retry.messages[1].content, /A lantern 🦉 hangs above the door\.$/);
@@ -116,6 +162,7 @@ test('A measured overflow retries once with a shorter history and the same other
   assert.deepEqual(requests?.map(request => request.messages), sent.map(request => request.messages));
   assert.deepEqual(requests?.[0].overflow, { contextWindow: 1000, promptTokens: 1080 });
   assert.equal(requests?.[1].historyTrimTarget, 320);
+  assert.deepEqual(updates.at(-1)?.lorebook?.entries[0].matches, [{ trigger: 'lantern', source: 'passage' }]);
 });
 
 test('A pre-prose streaming overflow uses the server reply allowance for one streamed retry', async () =>
