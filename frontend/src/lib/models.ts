@@ -1,16 +1,16 @@
-import { ModelError, contextOverflow, endpointUrl, readJson, requestValue, type ModelEndpoint } from './modelTransport.ts';
+import { ContextOverflowError, ModelError, contextOverflow, endpointUrl, readJson, requestValue, type ModelEndpoint } from './modelTransport.ts';
 import { discoverOllamaModels, generateOllama, testOllamaConnection } from './ollama.ts';
 import { isModelServer, type ModelServer } from './modelServers.ts';
 export { ModelError, endpointUrl } from './modelTransport.ts';
 import { schemaVersion } from './library.ts';
 import { isID, isObject, plainTextToDocument } from './story.ts';
 import type { GenerationInput } from './coordinator.ts';
-import type { DiagnosticsObserver, TokenUsage } from './generationDiagnostics.ts';
+import type { DiagnosticsObserver, GenerationDetails, StoryRequestDetails, TokenUsage } from './generationDiagnostics.ts';
 import type { NarrationStyle } from './narration.ts';
 import { readAuthorNotesText } from './authorNotes.ts';
 import type { LoreEntry } from './lorebook.ts';
-import { contextSectionLabels, isContextLimits, type ContextLimits } from './contextLimits.ts';
-import { prepareLocalStoryPrompt } from './storyPrompt.ts';
+import { contextSectionLabels, estimatePromptTokens, isContextLimits, type ContextLimits } from './contextLimits.ts';
+import { prepareLocalStoryPrompt, trimHistoryToTokens } from './storyPrompt.ts';
 
 export interface ModelProfile
 {
@@ -242,8 +242,8 @@ export async function testConnection(profile: ModelEndpoint & Pick<ModelProfile,
 export async function generateLocal(profile: ModelProfile, input: GenerationInput, signal: AbortSignal, fetcher: typeof fetch = fetch, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[]): Promise<string>
 {
   const selected = structuredClone(readProfile(profile));
-  const { messages, lorebook, context, narration } = prepareLocalStoryPrompt(input, style, authorNotes, loreEntries, selected.contextLimits);
-  const details = {
+  const { messages, sections, lorebook, context, budget, narration } = prepareLocalStoryPrompt(input, style, authorNotes, loreEntries, selected);
+  const details: GenerationDetails = {
     profileName: selected.name,
     server: selected.kind,
     requestedModel: selected.model,
@@ -253,7 +253,8 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
     ...(style ? { narration } : {}),
     ...(authorNotes === undefined ? {} : { authorNotes: readAuthorNotesText(authorNotes) }),
     ...(lorebook ? { lorebook } : {}),
-    ...(context ? { context } : {})
+    ...(context ? { context } : {}),
+    ...(budget ? { budget } : {})
   };
   if (context?.blocked)
   {
@@ -262,30 +263,73 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
     const section = context.blocked;
     throw new ModelError(`The ${contextSectionLabels[section].toLowerCase()} section has ${context.counts[section]} characters and its limit is ${context.limits[section]}. Shorten the text or raise the limit in Models. Your input is retained.`);
   }
-  const dispatch: typeof fetch = (url, options) =>
+  const requests: StoryRequestDetails[] = [];
+  let request: StoryRequestDetails = { messages };
+  let receivedProse = false;
+  const progress = onProgress && ((text: string) =>
   {
-    const response = fetcher(url, options);
-    onDiagnostics?.(details);
-    return response;
-  };
-  const body = {
-    model: selected.model,
-    stream: Boolean(onProgress),
-    messages
-  };
-  if (selected.kind === 'ollama')
+    receivedProse = true;
+    onProgress(text);
+  });
+
+  for (;;)
   {
-    const result = await generateOllama(selected, body, signal, dispatch, onProgress);
-    onDiagnostics?.({ ...details, usage: result.usage });
-    return result.text;
+    const dispatch: typeof fetch = (url, options) =>
+    {
+      const response = fetcher(url, options);
+      requests.push(request);
+      onDiagnostics?.({ ...details, requests: [...requests] });
+      return response;
+    };
+    const body = { model: selected.model, stream: Boolean(progress), messages: request.messages };
+    try
+    {
+      const result = selected.kind === 'ollama'
+        ? await generateOllama(selected, body, signal, dispatch, progress)
+        : await requestValue(selected, 'chat/completions', signal, progress
+          ? (response, activeSignal) => readContinuationStream(response, activeSignal, progress)
+          : readCompletedContinuation, body, dispatch);
+      onDiagnostics?.({ ...details, requests: [...requests], usage: result.usage });
+      return result.text;
+    }
+    catch (cause)
+    {
+      if (!(cause instanceof ContextOverflowError) || !requests.length) throw cause;
+      const counts = cause.counts;
+      let next: StoryRequestDetails | undefined;
+      let retrySkipped: StoryRequestDetails['retrySkipped'];
+      if (requests.length === 1)
+      {
+        if (receivedProse) retrySkipped = 'partial-response';
+        else if (!counts || counts.lowerBound) retrySkipped = 'unknown-overage';
+        else
+        {
+          const inputBudget = Math.max(0, counts.contextWindow - (counts.replyTokens ?? selected.replyReserveTokens ?? 0));
+          const historyTrimTarget = Math.max(0, counts.promptTokens - inputBudget) + Math.ceil(inputBudget * .05);
+          const remaining = estimatePromptTokens(sections.history) - historyTrimTarget;
+          if (inputBudget > 0 && remaining >= 0)
+          {
+            const history = trimHistoryToTokens(sections.history, remaining);
+            next = {
+              messages: [messages[0], ...(history ? [{ role: 'user' as const, content: history }] : []), messages.at(-1)!],
+              historyTrimTarget
+            };
+          }
+          else retrySkipped = 'insufficient-history';
+        }
+      }
+      requests[requests.length - 1] = { ...request, overflow: counts, ...(retrySkipped ? { retrySkipped } : {}) };
+      onDiagnostics?.({ ...details, requests: [...requests] });
+      if (!next) throw cause;
+      signal.throwIfAborted();
+      request = next;
+    }
   }
-  if (onProgress)
-  {
-    const result = await requestValue(selected, 'chat/completions', signal, (response, activeSignal) => readContinuationStream(response, activeSignal, onProgress), body, dispatch);
-    onDiagnostics?.({ ...details, usage: result.usage });
-    return result.text;
-  }
-  const value = await requestValue(selected, 'chat/completions', signal, readJson, body, dispatch);
+}
+
+async function readCompletedContinuation(response: Response, signal: AbortSignal): Promise<{ text: string; usage: TokenUsage | null }>
+{
+  const value = await readJson(response, signal);
   const overflow = contextOverflow(value);
   if (overflow) throw overflow;
   const choice = isObject(value) && Array.isArray(value.choices) && value.choices.length === 1 ? value.choices[0] : null;
@@ -295,6 +339,5 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
     throw new ModelError('The server did not return a complete text continuation. Incomplete output and tool calls were discarded.');
   try { plainTextToDocument(message.content); }
   catch { throw new ModelError('The server returned empty, malformed or oversized prose. No proposal was retained.'); }
-  onDiagnostics?.({ ...details, usage: isObject(value) ? readUsage(value.usage) : null });
-  return message.content;
+  return { text: message.content, usage: isObject(value) ? readUsage(value.usage) : null };
 }

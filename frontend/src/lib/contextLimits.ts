@@ -42,6 +42,18 @@ export function isContextLimits(value: unknown): value is ContextLimits
 }
 
 export const promptSeparator = '\n\n';
+export const bytesPerEstimatedToken = 4;
+const encoder = new TextEncoder();
+
+export function promptByteCount(text: string): number
+{
+  return encoder.encode(text).length;
+}
+
+export function estimatePromptTokens(text: string): number
+{
+  return Math.ceil(promptByteCount(text) / bytesPerEstimatedToken);
+}
 
 export function characterCount(text: string): number
 {

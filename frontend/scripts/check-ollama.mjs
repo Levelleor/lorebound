@@ -162,7 +162,7 @@ export async function exerciseOllama(browser, base, artifacts)
     assert.deepEqual(await read(), accepted);
     release();
     await page.getByRole('button', { name: 'Accept turn', exact: true }).waitFor();
-    await page.locator('.generation-inspector summary').focus();
+    await page.locator('.generation-inspector > summary').focus();
     await page.keyboard.press('Enter');
     await page.locator('.generation-inspector dd').getByText('Ollama', { exact: true }).waitFor();
     await page.locator('.generation-inspector dd').getByText('Not reported', { exact: true }).waitFor();
@@ -198,7 +198,7 @@ export async function exerciseOllama(browser, base, artifacts)
     await page.getByRole('button', { name: 'Stop generation', exact: true }).click();
     await closed;
     release();
-    await page.locator('.generation-inspector summary').getByText('Generation details · Stopped', { exact: true }).waitFor();
+    await page.locator('.generation-inspector > summary').getByText('Generation details · Stopped', { exact: true }).waitFor();
     assert.deepEqual(await read(), accepted);
     await begin();
     await page.getByRole('region', { name: 'Generating proposal', exact: true }).getByText(/Native preview/).waitFor();

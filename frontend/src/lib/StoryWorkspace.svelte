@@ -524,7 +524,8 @@
         {/each}
         {#if state.phase === 'generating'}
           <section class="provisional" aria-label="Generating proposal" aria-busy="true">
-            <p class="passage-label" role="status">{state.preview ? 'Streaming · Provisional · Not saved' : 'Waiting for a proposed continuation…'}</p>
+            <p class="passage-label" role="status">{state.preview ? 'Streaming · Provisional · Not saved'
+              : state.diagnostics?.requests?.length === 2 ? 'Retrying with less story history…' : 'Waiting for a proposed continuation…'}</p>
             <p class="supporting model-source">{sourceLabel}</p>
             {#if state.preview}<p class="prose stream-preview">{state.preview}</p>{/if}
             <p class="supporting">Nothing has been added to your story. Stop discards this output.</p>

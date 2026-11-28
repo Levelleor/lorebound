@@ -468,7 +468,7 @@ export async function exerciseNarration(browser, base, artifacts, { capturePrefi
     const prompt = requests.at(-1).messages[0].content;
     assert.match(prompt, /Perspective: third person\.\nTense: past\.\nGenre: Harbour mystery\nTone: Quietly ominous\nPacing: slow\.\nDesired response length: brief/);
     assert.ok(prompt.endsWith(saved.style.instructions), 'Full custom guidance sent');
-    await page.locator('.generation-inspector summary').click();
+    await page.locator('.generation-inspector > summary').click();
     assert.equal(await page.locator('.generation-inspector .style-guidance').innerText(), prompt.split('\n\n')[1]);
     assert.equal(await page.locator('.generation-inspector .author-notes-guidance').count(), 0);
     assert.match(await page.locator('.generation-inspector').innerText(), /No author notes were sent with this attempt\./);
@@ -583,7 +583,7 @@ export async function exerciseNarration(browser, base, artifacts, { capturePrefi
     await page.getByRole('region', { name: 'Generating proposal', exact: true }).getByText('Simulated styled preview.', { exact: true }).waitFor();
     current = await settings();
     await call('SaveNarration', { ...request, expectedRevision: current.revision, style: { ...current.style, tone: 'Changed during stream' } });
-    await page.locator('.generation-inspector summary').click();
+    await page.locator('.generation-inspector > summary').click();
     assert.match(await page.locator('.generation-inspector .style-guidance').innerText(), /Tone: New direction for Retry/);
     await page.getByRole('button', { name: 'Stop generation', exact: true }).click();
     release();

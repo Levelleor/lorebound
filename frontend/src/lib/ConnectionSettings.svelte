@@ -359,7 +359,7 @@
               bind:value={replyReserveTokens} disabled={busy || probing} placeholder="Unknown" />
           </div>
         </div>
-        <p class="supporting">Enter the limit configured on your server and any reply space to reserve in the sidebar preview. Save and use the profile to apply these values.</p>
+        <p class="supporting">Enter the limit configured on your server and any reply space to reserve when preparing the prompt. Save and use the profile to apply these values.</p>
       </fieldset>
       <div class="dialog-actions"><button type="button" disabled={busy} onclick={() => dialog.close()}>Cancel</button><button class="primary" disabled={busy || probing} type="submit">Save and use profile</button></div>
       {#if settings.profiles.some(profile => profile.id === editingId)}<button class="quiet delete-profile" type="button" disabled={busy || probing} onclick={deleteProfile}>Delete profile</button>{/if}

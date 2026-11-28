@@ -5,6 +5,12 @@
 
   export let diagnostics: GenerationDiagnostics;
   const labels = { running: 'In progress', complete: 'Response complete', failed: 'Failed', stopped: 'Stopped' };
+  const retryReasons = {
+    'unknown-overage': 'The server did not provide an exact overage for an automatic retry.',
+    'insufficient-history': 'There was too little older story history to trim for an automatic retry.',
+    'partial-response': 'The server returned some prose before the overflow.'
+  };
+  const number = new Intl.NumberFormat();
 </script>
 
 <details class="generation-inspector">
@@ -31,6 +37,13 @@
       </dl>
       {#if context.historyTrimmed}<p>Older accepted history was trimmed to fit its character limit.</p>{/if}
     {/if}
+    {#if diagnostics.budget}
+      {@const budget = diagnostics.budget}
+      <p class="usage-heading">First prompt token budget</p>
+      <p>{number.format(budget.estimatedInput)} estimated input tokens of {number.format(budget.inputBudget)} available. Provider overhead is unmeasured.</p>
+      {#if budget.estimatedInput > budget.inputBudget}<p>Required text exceeds the estimated input budget.</p>{/if}
+      {#if budget.historyTrimmed}<p>Older accepted history was trimmed to fit the estimated token budget.</p>{/if}
+    {/if}
     {#if !diagnostics.context?.blocked}
       <p class="usage-heading">Narration style guidance</p>
       {#if diagnostics.narration}<pre class="style-guidance">{diagnostics.narration}</pre>
@@ -48,16 +61,42 @@
         {#if diagnostics.lorebook.omitted?.length}
           <p class="usage-heading">Lorebook entries skipped for space</p>
           <ul class="lore-requested">
-            {#each diagnostics.lorebook.omitted as entry}<li>{entry.title} · {entry.kind}</li>{/each}
+            {#each diagnostics.lorebook.omitted as entry}<li>{entry.title} · {entry.kind} · Character limit</li>{/each}
+          </ul>
+        {/if}
+        {#if diagnostics.lorebook.tokenOmitted?.length}
+          <p class="usage-heading">Lorebook entries skipped for token budget</p>
+          <ul class="lore-requested">
+            {#each diagnostics.lorebook.tokenOmitted as entry}<li>{entry.title} · {entry.kind}</li>{/each}
           </ul>
         {/if}
         {#if !diagnostics.context?.blocked}
           <p class="usage-heading">Lorebook text sent</p>
           {#if diagnostics.lorebook.text}<pre class="lorebook-guidance">{diagnostics.lorebook.text}</pre>
-          {:else}<p>No selected entries fit the Lorebook character limit.</p>{/if}
+          {:else}<p>No selected entries fit the prompt limits.</p>{/if}
         {/if}
       {:else}<p>No Lorebook entries were selected.</p>{/if}
     {/if}
+    {#each diagnostics.requests ?? [] as request, index}
+      <details class="story-request">
+        <summary>Request {index + 1}{request.historyTrimTarget === undefined ? '' : ' · Automatic overflow retry'}</summary>
+        {#if request.historyTrimTarget !== undefined}
+          <p>Oldest story history was trimmed with a target of {number.format(request.historyTrimTarget)} estimated tokens.</p>
+        {/if}
+        {#if request.overflow !== undefined}
+          <p>Server reported context overflow.</p>
+          {#if request.overflow}
+            <p>Server reported {request.overflow.lowerBound ? 'at least ' : ''}{number.format(request.overflow.promptTokens)} input tokens and a {number.format(request.overflow.contextWindow)}-token context window.</p>
+            {#if request.overflow.replyTokens !== undefined}<p>Server checked {number.format(request.overflow.replyTokens)} reply tokens.</p>{/if}
+          {/if}
+          {#if request.retrySkipped}<p>{retryReasons[request.retrySkipped]}</p>{/if}
+        {/if}
+        {#each request.messages as message}
+          <p class="usage-heading">{message.role === 'system' ? 'System message' : 'User message'}</p>
+          <pre>{message.content}</pre>
+        {/each}
+      </details>
+    {/each}
     <p class="usage-heading">Provider-reported tokens</p>
     {#if diagnostics.usage}
       <dl>
@@ -89,6 +128,12 @@
     padding: 12px;
     color: var(--foreground);
     cursor: pointer;
+  }
+
+  .story-request
+  {
+    margin-top: 12px;
+    border-top: 1px solid var(--border);
   }
 
   .generation-details

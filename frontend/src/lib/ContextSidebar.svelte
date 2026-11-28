@@ -173,14 +173,16 @@
         {/each}
       </dl>
       <p class="supporting prompt-reply">{preview.replyAllowance === undefined ? 'Reply allowance unknown.' : `${number.format(preview.replyAllowance)} tokens reserved for the reply in this preview.`}</p>
-      {#if preview.overBy > 0}
-        <p class="prompt-warning">Estimated usage exceeds the model limit by {number.format(preview.overBy)} tokens.</p>
+      {#if preview.budget && preview.overBy > 0}
+        <p class="prompt-warning">Required text is estimated at {number.format(preview.total)} tokens, above the input budget of {number.format(preview.budget.inputBudget)}.</p>
       {/if}
       <p class="supporting prompt-estimate">Token estimates exclude provider overhead.{preview.capacity === undefined ? ' Model limit unknown.' : ''}</p>
-      {#if preview.context?.historyTrimmed || preview.skippedLore.length || preview.context?.blocked}
+      {#if preview.context?.historyTrimmed || preview.budget?.historyTrimmed || preview.skippedLore.length || preview.tokenSkippedLore.length || preview.context?.blocked}
         <ul class="prompt-omissions">
           {#if preview.context?.historyTrimmed}<li>Older story trimmed to its character limit.</li>{/if}
-          {#each preview.skippedLore as entry}<li>Skipped lore: {entry.title}.</li>{/each}
+          {#if preview.budget?.historyTrimmed}<li>Older story trimmed to the estimated token budget.</li>{/if}
+          {#each preview.skippedLore as entry}<li>Skipped lore: {entry.title}. Character limit.</li>{/each}
+          {#each preview.tokenSkippedLore as entry}<li>Skipped lore: {entry.title}. Estimated token budget.</li>{/each}
           {#if preview.context}
             {@const { counts, limits } = preview.context}
             {#each ['authorNotes', 'playerInput'] as section}

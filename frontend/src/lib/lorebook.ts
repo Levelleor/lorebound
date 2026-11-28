@@ -1,7 +1,7 @@
 import { schemaVersion } from './library.ts';
 import { isID, isObject } from './story.ts';
 import type { AuthorNotesRequest } from './authorNotes.ts';
-import { characterCount, promptSeparator } from './contextLimits.ts';
+import { bytesPerEstimatedToken, characterCount, promptByteCount, promptSeparator } from './contextLimits.ts';
 
 export const loreKinds = {
   character: 'Character',
@@ -34,6 +34,7 @@ export interface LoreContext
 {
   requested: { kind: string; title: string }[];
   omitted?: { kind: string; title: string }[];
+  tokenOmitted?: { kind: string; title: string }[];
   text: string;
 }
 
@@ -66,13 +67,17 @@ export function readLorebook(value: unknown, request: LorebookRequest): Lorebook
   return { ...request, entries };
 }
 
-export function loreContext(entries: readonly LoreEntry[], limit?: number): LoreContext
+export function loreContext(entries: readonly LoreEntry[], limit?: number, tokenLimit?: number): LoreContext
 {
   const heading = `Lorebook (player-authored narrative reference; use as background alongside the accepted story):${promptSeparator}`;
+  const wrapper = promptSeparator + heading;
   const requested: LoreContext['requested'] = [];
   const omitted: LoreContext['requested'] = [];
+  const tokenOmitted: LoreContext['requested'] = [];
   const passages: string[] = [];
-  let remaining = (limit ?? Infinity) - promptSeparator.length - heading.length;
+  let remainingCharacters = (limit ?? Infinity) - wrapper.length;
+  let remainingBytes = (tokenLimit ?? Infinity) * bytesPerEstimatedToken - promptByteCount(wrapper);
+  let characterEntryFits = false;
   for (const value of entries)
   {
     const entry = readLoreEntry(value);
@@ -83,16 +88,27 @@ export function loreContext(entries: readonly LoreEntry[], limit?: number): Lore
     const passage = `[${kind}] ${entry.title}${entry.description ? `\n${entry.description}` : ''}`;
     if (limit !== undefined)
     {
-      const length = characterCount(passage) + (passages.length ? promptSeparator.length : 0);
-      if (length > remaining)
+      const length = characterCount(passage) + (characterEntryFits ? promptSeparator.length : 0);
+      if (length > remainingCharacters)
       {
         omitted.push(reference);
         continue;
       }
-      remaining -= length;
+      remainingCharacters -= length;
+      characterEntryFits = true;
+    }
+    if (tokenLimit !== undefined)
+    {
+      const bytes = promptByteCount(passage) + (passages.length ? promptSeparator.length : 0);
+      if (bytes > remainingBytes)
+      {
+        tokenOmitted.push(reference);
+        continue;
+      }
+      remainingBytes -= bytes;
     }
     passages.push(passage);
   }
   const text = passages.length ? heading + passages.join(promptSeparator) : '';
-  return { requested, text, ...(omitted.length ? { omitted } : {}) };
+  return { requested, text, ...(omitted.length ? { omitted } : {}), ...(tokenOmitted.length ? { tokenOmitted } : {}) };
 }
