@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GenerationDiagnostics } from './generationDiagnostics';
+  import LoreActivation from './LoreActivation.svelte';
   import { modelServers } from './modelServers';
   import { contextPresetLabels, contextSectionLabels, contextSections } from './contextLimits';
 
@@ -53,27 +54,14 @@
       {:else}<p>No author notes were sent with this attempt.</p>{/if}
     {/if}
     {#if diagnostics.lorebook}
-      <p class="usage-heading">Lorebook entries requested</p>
-      {#if diagnostics.lorebook.requested.length}
-        <ul class="lore-requested">
-          {#each diagnostics.lorebook.requested as entry}<li>{entry.title} · {entry.kind}</li>{/each}
-        </ul>
-        {#if diagnostics.lorebook.omitted?.length}
-          <p class="usage-heading">Lorebook entries skipped for space</p>
-          <ul class="lore-requested">
-            {#each diagnostics.lorebook.omitted as entry}<li>{entry.title} · {entry.kind} · Character limit</li>{/each}
-          </ul>
-        {/if}
-        {#if diagnostics.lorebook.tokenOmitted?.length}
-          <p class="usage-heading">Lorebook entries skipped for token budget</p>
-          <ul class="lore-requested">
-            {#each diagnostics.lorebook.tokenOmitted as entry}<li>{entry.title} · {entry.kind}</li>{/each}
-          </ul>
-        {/if}
-        {#if !diagnostics.context?.blocked}
+      <p class="usage-heading">Lorebook activation</p>
+      {#if diagnostics.lorebook.entries.length}
+        <LoreActivation entries={diagnostics.lorebook.entries} sent={Boolean(diagnostics.requests?.length)} />
+        {#if diagnostics.requests?.length && diagnostics.lorebook.text}
           <p class="usage-heading">Lorebook text sent</p>
-          {#if diagnostics.lorebook.text}<pre class="lorebook-guidance">{diagnostics.lorebook.text}</pre>
-          {:else}<p>No selected entries fit the prompt limits.</p>{/if}
+          <pre class="lorebook-guidance">{diagnostics.lorebook.text}</pre>
+        {:else if diagnostics.requests?.length}
+          <p>No Lorebook text was sent.</p>
         {/if}
       {:else}<p>No Lorebook entries were selected.</p>{/if}
     {/if}
@@ -152,13 +140,6 @@
   dd
   {
     margin: 0;
-    color: var(--foreground);
-  }
-
-  .lore-requested
-  {
-    margin: 0;
-    padding-left: 20px;
     color: var(--foreground);
   }
 

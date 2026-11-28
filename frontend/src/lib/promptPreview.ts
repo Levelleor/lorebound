@@ -24,6 +24,5 @@ export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput
   const total = rows.reduce((sum, row) => sum + row.tokens, 0);
   const { contextWindowTokens: capacity, replyReserveTokens: replyAllowance } = profile;
   const overBy = budget ? Math.max(0, total - budget.inputBudget) : 0;
-  return { rows, total, capacity, replyAllowance, overBy, context, budget, skippedLore: lorebook?.omitted ?? [],
-    tokenSkippedLore: lorebook?.tokenOmitted ?? [] };
+  return { rows, total, capacity, replyAllowance, overBy, context, budget, loreActivation: lorebook?.entries ?? [] };
 }

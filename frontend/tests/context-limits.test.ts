@@ -10,7 +10,7 @@ import { previewStoryPrompt } from '../src/lib/promptPreview.ts';
 import type { NarrationStyle } from '../src/lib/narration.ts';
 
 const profile: ModelProfile = { id: 'local', name: 'Local', kind: 'custom', baseUrl: 'http://localhost:8080/v1', model: 'fixture', timeoutMs: 1000 };
-const entry: LoreEntry = { id: 'short', revision: 1, kind: 'object', title: '🗝 Key', description: 'A small key.', included: true };
+const entry: LoreEntry = { id: 'short', revision: 1, kind: 'object', title: '🗝 Key', description: 'A small key.', activation: 'include', triggers: [] };
 const limits: ContextLimits = { preset: 'custom', authorNotes: 0, history: 0, lorebook: 0, playerInput: 1 };
 
 test('Context limits count complete sections, keep the newest history and skip oversized whole lore entries', () =>
@@ -19,9 +19,9 @@ test('Context limits count complete sections, keep the newest history and skip o
   const lore = loreContext([entry]).text;
   const history = 'Accepted story so far:\n\n🦉\n\nNew';
   const accepted = ['Old passage', 'Older 🦉', 'New'];
-  const entries = [
+  const entries: LoreEntry[] = [
     { ...entry, id: 'long', title: 'Large entry', description: 'x'.repeat(500) },
-    { ...entry, id: 'excluded', title: 'Excluded', included: false },
+    { ...entry, id: 'excluded', title: 'Excluded', activation: 'exclude' },
     entry
   ];
   const prompt = prepareStoryPrompt({ input: '🗝', history: accepted }, 'Style in full.', notes, entries, {
@@ -29,13 +29,12 @@ test('Context limits count complete sections, keep the newest history and skip o
   });
   assert.deepEqual(prompt.messages.map(message => message.content).slice(1), [history, '🗝']);
   assert.ok(prompt.messages[0].content.endsWith(`Style in full.\n\n${notes}\n\n${lore}`));
-  assert.deepEqual(prompt.lorebook?.requested.map(entry => entry.title), ['Large entry', '🗝 Key']);
-  assert.deepEqual(prompt.lorebook?.omitted?.map(entry => entry.title), ['Large entry']);
+  assert.deepEqual(prompt.lorebook?.entries.map(entry => [entry.title, entry.result]), [['Large entry', 'characters'], ['🗝 Key', 'included']]);
   assert.equal(prompt.context?.blocked, null);
   assert.equal(prompt.context?.historyTrimmed, true);
   assert.deepEqual(prompt.context?.counts, { authorNotes: [...notes].length + 2, history: [...history].length, lorebook: [...lore].length + 2, playerInput: 1 });
   assert.deepEqual(accepted, ['Old passage', 'Older 🦉', 'New']);
-  assert.equal(entries.every((entry, index) => entry.included === (index !== 1)), true);
+  assert.deepEqual(entries.map(entry => entry.activation), ['include', 'exclude', 'include']);
 
   const small = prepareStoryPrompt({ input: 'x', history: ['A'] }, '', '', [entry], {
     ...limits, history: 'Accepted story so far:\n\n'.length, lorebook: [...lore].length + 1
@@ -75,7 +74,7 @@ test('Next prompt estimates count the same rendered sections the provider receiv
   const entries = [{ ...entry, id: 'large', description: 'x'.repeat(200) }, entry];
   const preview = previewStoryPrompt(selected, input, style, notes, entries);
   assert.equal(preview.context?.historyTrimmed, true);
-  assert.equal(preview.skippedLore.length, 1);
+  assert.deepEqual(preview.loreActivation.map(entry => entry.result), ['characters', 'included']);
   const mock: typeof fetch = async (_url, options) =>
   {
     const { messages } = JSON.parse(String(options?.body));
@@ -105,7 +104,7 @@ test('Token budget keeps required text, prioritizes recent prose and skips whole
 {
   const input = { input: 'Go.', history: ['Old. '.repeat(100), 'The 🦉 waits.'] };
   const large = { ...entry, id: 'large', title: 'Big entry', description: '🦉'.repeat(200) };
-  const excluded = { ...entry, id: 'excluded', included: false };
+  const excluded: LoreEntry = { ...entry, id: 'excluded', activation: 'exclude' };
   const entries = [large, excluded, entry];
   const full = prepareStoryPrompt(input, 'Style.', 'Notes.', entries);
   const estimate = (sections: typeof full.sections) => Object.values(sections).reduce((sum, text) => sum + estimatePromptTokens(text), 0);
@@ -119,21 +118,20 @@ test('Token budget keeps required text, prioritizes recent prose and skips whole
   assert.match(recent.sections.history, /^Accepted story so far:\n\n.{0,50}The 🦉 waits\.$/s);
   assert.equal(recent.sections.history.isWellFormed(), true);
   assert.equal(recent.sections.lorebook, '');
-  assert.deepEqual(recent.lorebook?.tokenOmitted?.map(entry => entry.title), ['Big entry', '🗝 Key']);
+  assert.deepEqual(recent.lorebook?.entries.map(entry => [entry.title, entry.result]), [['Big entry', 'tokens'], ['🗝 Key', 'tokens']]);
   assert.ok(recent.budget!.estimatedInput <= recent.budget!.inputBudget);
 
   const smallLore = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', [entry]);
   const loreBudget = estimate(smallLore.sections);
   const withLore = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', entries, undefined, loreBudget);
   assert.deepEqual(withLore.sections, smallLore.sections);
-  assert.deepEqual(withLore.lorebook?.tokenOmitted?.map(entry => entry.title), ['Big entry']);
+  assert.deepEqual(withLore.lorebook?.entries.map(entry => entry.result), ['tokens', 'included']);
 
   const charLimit = [...prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', [large]).sections.lorebook].length;
   const withBoth = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', entries, {
     ...limits, playerInput: 3, authorNotes: 10, lorebook: charLimit
   }, loreBudget);
-  assert.deepEqual(withBoth.lorebook?.omitted?.map(entry => entry.title), ['🗝 Key']);
-  assert.deepEqual(withBoth.lorebook?.tokenOmitted?.map(entry => entry.title), ['Big entry']);
+  assert.deepEqual(withBoth.lorebook?.entries.map(entry => entry.result), ['tokens', 'characters']);
 });
 
 test('An estimated overflow of required text warns and sends the required text intact', async () =>

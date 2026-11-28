@@ -47,3 +47,5 @@ Records are indexed here.
 - [STORY-0042: Preview the next Story prompt in the Context sidebar](STORY-0042-preview-the-next-story-prompt-in-the-context-sidebar.md)
 
 - [STORY-0043: Fit local Story prompts to the model context window](STORY-0043-fit-local-story-prompts-to-the-model-context-window.md)
+
+- [STORY-0044: Activate Lorebook entries from keywords in local Story](STORY-0044-activate-lorebook-entries-from-keywords-in-local-story.md)

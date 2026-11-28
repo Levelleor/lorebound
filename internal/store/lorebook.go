@@ -5,17 +5,25 @@ import (
 	"database/sql"
 	json "encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
+const (
+	loreInclude   = "include"
+	loreAutomatic = "automatic"
+	loreExclude   = "exclude"
+)
+
 type LoreEntry struct {
-	ID          string `json:"id"`
-	Revision    int64  `json:"revision"`
-	Kind        string `json:"kind"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Included    bool   `json:"included"`
+	ID          string   `json:"id"`
+	Revision    int64    `json:"revision"`
+	Kind        string   `json:"kind"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Activation  string   `json:"activation"`
+	Triggers    []string `json:"triggers"`
 }
 
 type Lorebook struct {
@@ -32,22 +40,23 @@ func (r *SaveLoreEntryRequest) UnmarshalJSON(data []byte) error {
 	var value struct {
 		ReadRequest
 		Entry struct {
-			ID          string  `json:"id"`
-			Revision    *int64  `json:"revision"`
-			Kind        string  `json:"kind"`
-			Title       string  `json:"title"`
-			Description *string `json:"description"`
-			Included    *bool   `json:"included"`
+			ID          string   `json:"id"`
+			Revision    *int64   `json:"revision"`
+			Kind        string   `json:"kind"`
+			Title       string   `json:"title"`
+			Description *string  `json:"description"`
+			Activation  string   `json:"activation"`
+			Triggers    []string `json:"triggers"`
 		} `json:"entry"`
 	}
 	if err := json.Unmarshal(data, &value, json.RejectUnknownMembers(true)); err != nil {
 		return ErrInvalidRequest
 	}
 	entry := value.Entry
-	if entry.Revision == nil || entry.Description == nil || entry.Included == nil {
+	if entry.Revision == nil || entry.Description == nil || entry.Triggers == nil {
 		return ErrInvalidRequest
 	}
-	*r = SaveLoreEntryRequest{value.ReadRequest, LoreEntry{entry.ID, *entry.Revision, entry.Kind, entry.Title, *entry.Description, *entry.Included}}
+	*r = SaveLoreEntryRequest{value.ReadRequest, LoreEntry{entry.ID, *entry.Revision, entry.Kind, entry.Title, *entry.Description, entry.Activation, entry.Triggers}}
 	return nil
 }
 
@@ -57,10 +66,29 @@ func (entry LoreEntry) valid() bool {
 	default:
 		return false
 	}
+	switch entry.Activation {
+	case loreInclude, loreAutomatic, loreExclude:
+	default:
+		return false
+	}
+	if entry.Triggers == nil || len(entry.Triggers) > 32 || (entry.Activation == loreAutomatic && len(entry.Triggers) == 0) {
+		return false
+	}
+	for _, trigger := range entry.Triggers {
+		if strings.TrimSpace(trigger) == "" || strings.ContainsAny(trigger, "\r\n") ||
+			!utf8.ValidString(trigger) || utf8.RuneCountInString(trigger) > 160 {
+			return false
+		}
+	}
 	return identifier.MatchString(entry.ID) && entry.Revision >= 0 && entry.Revision <= 9007199254740991 &&
 		utf8.ValidString(entry.Title) && utf8.RuneCountInString(entry.Title) <= 160 &&
 		strings.TrimSpace(entry.Title) != "" && !strings.ContainsAny(entry.Title, "\r\n") &&
 		utf8.ValidString(entry.Description) && utf8.RuneCountInString(entry.Description) <= 4000
+}
+
+func (entry LoreEntry) sameContent(other LoreEntry) bool {
+	return entry.Kind == other.Kind && entry.Title == other.Title && entry.Description == other.Description &&
+		entry.Activation == other.Activation && slices.Equal(entry.Triggers, other.Triggers)
 }
 
 func addLorebook(tx *sql.Tx) error {
@@ -71,6 +99,30 @@ func addLorebook(tx *sql.Tx) error {
  PRIMARY KEY(adventure_id,id));
  PRAGMA user_version=10;`)
 	return err
+}
+
+func addLorebookActivation(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE lore_entries ADD COLUMN activation TEXT NOT NULL DEFAULT 'exclude'
+ CHECK(activation IN ('include','automatic','exclude'));
+ ALTER TABLE lore_entries ADD COLUMN triggers TEXT NOT NULL DEFAULT '[]';
+ UPDATE lore_entries SET activation='include' WHERE included=1;
+ ALTER TABLE lore_entries DROP COLUMN included;
+ PRAGMA user_version=13;`)
+	return err
+}
+
+const loreEntryColumns = `id,revision,kind,title,description,activation,triggers`
+
+func scanLoreEntry(row interface{ Scan(...any) error }) (LoreEntry, error) {
+	var entry LoreEntry
+	var triggers string
+	if err := row.Scan(&entry.ID, &entry.Revision, &entry.Kind, &entry.Title, &entry.Description, &entry.Activation, &triggers); err != nil {
+		return entry, err
+	}
+	if err := json.Unmarshal([]byte(triggers), &entry.Triggers); err != nil || !entry.valid() || entry.Revision == 0 {
+		return LoreEntry{}, ErrUnsupportedLibrary
+	}
+	return entry, nil
 }
 
 func lorebookTarget(ctx context.Context, tx *sql.Tx, req ReadRequest) error {
@@ -95,18 +147,15 @@ func (s *Store) ReadLorebook(ctx context.Context, req ReadRequest) (Lorebook, er
 	if err := lorebookTarget(ctx, tx, req); err != nil {
 		return result, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id,revision,kind,title,description,included FROM lore_entries WHERE adventure_id=? ORDER BY rowid`, req.AdventureID)
+	rows, err := tx.QueryContext(ctx, `SELECT `+loreEntryColumns+` FROM lore_entries WHERE adventure_id=? ORDER BY rowid`, req.AdventureID)
 	if err != nil {
 		return result, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var entry LoreEntry
-		if err := rows.Scan(&entry.ID, &entry.Revision, &entry.Kind, &entry.Title, &entry.Description, &entry.Included); err != nil {
+		entry, err := scanLoreEntry(rows)
+		if err != nil {
 			return result, err
-		}
-		if !entry.valid() || entry.Revision == 0 {
-			return result, ErrUnsupportedLibrary
 		}
 		result.Entries = append(result.Entries, entry)
 	}
@@ -118,8 +167,12 @@ func (s *Store) ReadLorebook(ctx context.Context, req ReadRequest) (Lorebook, er
 
 func (s *Store) SaveLoreEntry(ctx context.Context, req SaveLoreEntryRequest) (LoreEntry, error) {
 	entry := req.Entry
-	if !entry.valid() || entry.Revision == 9007199254740991 || (entry.Revision == 0 && entry.Included) {
+	if !entry.valid() || entry.Revision == 9007199254740991 {
 		return LoreEntry{}, ErrInvalidRequest
+	}
+	triggers, err := json.Marshal(entry.Triggers)
+	if err != nil {
+		return LoreEntry{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -129,9 +182,7 @@ func (s *Store) SaveLoreEntry(ctx context.Context, req SaveLoreEntryRequest) (Lo
 	if err := lorebookTarget(ctx, tx, req.ReadRequest); err != nil {
 		return LoreEntry{}, err
 	}
-	var current LoreEntry
-	err = tx.QueryRowContext(ctx, `SELECT id,revision,kind,title,description,included FROM lore_entries WHERE adventure_id=? AND id=?`, req.AdventureID, entry.ID).
-		Scan(&current.ID, &current.Revision, &current.Kind, &current.Title, &current.Description, &current.Included)
+	current, err := scanLoreEntry(tx.QueryRowContext(ctx, `SELECT `+loreEntryColumns+` FROM lore_entries WHERE adventure_id=? AND id=?`, req.AdventureID, entry.ID))
 	next := entry
 	next.Revision++
 	switch {
@@ -139,15 +190,17 @@ func (s *Store) SaveLoreEntry(ctx context.Context, req SaveLoreEntryRequest) (Lo
 		if entry.Revision != 0 {
 			return LoreEntry{}, ErrStaleVersion
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO lore_entries (adventure_id,id,revision,kind,title,description,included) VALUES (?,?,?,?,?,?,?)`, req.AdventureID, next.ID, next.Revision, next.Kind, next.Title, next.Description, next.Included)
+		_, err = tx.ExecContext(ctx, `INSERT INTO lore_entries (adventure_id,`+loreEntryColumns+`) VALUES (?,?,?,?,?,?,?,?)`,
+			req.AdventureID, next.ID, next.Revision, next.Kind, next.Title, next.Description, next.Activation, string(triggers))
 	case err != nil:
 		return LoreEntry{}, err
-	case current == entry || current == next:
+	case (current.Revision == entry.Revision || current.Revision == next.Revision) && current.sameContent(entry):
 		return current, tx.Commit()
 	case current.Revision != entry.Revision:
 		return LoreEntry{}, ErrStaleVersion
 	default:
-		_, err = tx.ExecContext(ctx, `UPDATE lore_entries SET revision=?,kind=?,title=?,description=?,included=? WHERE adventure_id=? AND id=?`, next.Revision, next.Kind, next.Title, next.Description, next.Included, req.AdventureID, next.ID)
+		_, err = tx.ExecContext(ctx, `UPDATE lore_entries SET revision=?,kind=?,title=?,description=?,activation=?,triggers=? WHERE adventure_id=? AND id=?`,
+			next.Revision, next.Kind, next.Title, next.Description, next.Activation, string(triggers), req.AdventureID, next.ID)
 	}
 	if err != nil {
 		return LoreEntry{}, err

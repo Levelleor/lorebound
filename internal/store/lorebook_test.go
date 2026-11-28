@@ -5,8 +5,37 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+const revertLorebookActivation = `ALTER TABLE lore_entries DROP COLUMN activation;
+ ALTER TABLE lore_entries DROP COLUMN triggers;
+ ALTER TABLE lore_entries ADD COLUMN included INTEGER NOT NULL DEFAULT 0 CHECK(included IN (0,1)); `
+
+func TestLorebookActivationUpgradePreservesSavedSelectionAndOrder(t *testing.T) {
+	s, path, library := createStory(t)
+	target := ReadRequest{SchemaVersion, library.Epoch, "story"}
+	if _, err := s.db.Exec(revertLorebookActivation + `
+ INSERT INTO lore_entries (adventure_id,id,revision,kind,title,description,included)
+ VALUES ('story','bell',3,'object','Bell','First entry.',1), ('story','arch',2,'place','Arch','Second entry.',0);
+ PRAGMA user_version=12;`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	want := []LoreEntry{
+		{ID: "bell", Revision: 3, Kind: "object", Title: "Bell", Description: "First entry.", Activation: loreInclude, Triggers: []string{}},
+		{ID: "arch", Revision: 2, Kind: "place", Title: "Arch", Description: "Second entry.", Activation: loreExclude, Triggers: []string{}},
+	}
+	if result, err := reopened.ReadLorebook(context.Background(), target); err != nil || !reflect.DeepEqual(result.Entries, want) {
+		t.Fatal(result, err)
+	}
+}
 
 func TestLorebookUpgradePersistenceAndConflicts(t *testing.T) {
 	s, path, library := createStory(t)
@@ -32,22 +61,23 @@ func TestLorebookUpgradePersistenceAndConflicts(t *testing.T) {
 	if book, err := s.ReadLorebook(ctx, target); err != nil || book.Entries == nil || len(book.Entries) != 0 {
 		t.Fatal(book, err)
 	}
-	req := SaveLoreEntryRequest{target, LoreEntry{ID: "observatory", Kind: "place", Title: "The Observatory", Description: "An old telescope.\nThe roof opens at dusk."}}
+	req := SaveLoreEntryRequest{target, LoreEntry{ID: "observatory", Kind: "place", Title: "The Observatory", Description: "An old telescope.\nThe roof opens at dusk.", Activation: loreExclude, Triggers: []string{}}}
 	created, err := s.SaveLoreEntry(ctx, req)
-	if err != nil || created.Revision != 1 || created.Included || created.ID != req.Entry.ID {
+	if err != nil || created.Revision != 1 || created.Activation != loreExclude || created.ID != req.Entry.ID {
 		t.Fatal(created, err)
 	}
-	if repeated, err := s.SaveLoreEntry(ctx, req); err != nil || repeated != created {
+	if repeated, err := s.SaveLoreEntry(ctx, req); err != nil || !reflect.DeepEqual(repeated, created) {
 		t.Fatal("repeat create", repeated, err)
 	}
 	req.Entry = created
-	req.Entry.Included = true
+	req.Entry.Activation = loreAutomatic
+	req.Entry.Triggers = []string{"observatory", "old telescope"}
 	req.Entry.Title = "The Hill Observatory"
 	updated, err := s.SaveLoreEntry(ctx, req)
-	if err != nil || updated.Revision != 2 || updated.ID != created.ID || !updated.Included {
+	if err != nil || updated.Revision != 2 || updated.ID != created.ID || updated.Activation != loreAutomatic {
 		t.Fatal(updated, err)
 	}
-	if repeated, err := s.SaveLoreEntry(ctx, req); err != nil || repeated != updated {
+	if repeated, err := s.SaveLoreEntry(ctx, req); err != nil || !reflect.DeepEqual(repeated, updated) {
 		t.Fatal("repeat edit", repeated, err)
 	}
 	req.Entry.Description = "Stale edit"
@@ -85,21 +115,24 @@ func TestLorebookValidationAndIndependentFork(t *testing.T) {
 	s, _, fork := forkFixture(t)
 	ctx := context.Background()
 	target := ReadRequest{SchemaVersion, fork.Epoch, "story"}
-	entry := LoreEntry{ID: "bell", Kind: "object", Title: "The bell", Description: "An old bell."}
+	entry := LoreEntry{ID: "bell", Kind: "object", Title: "The bell", Description: "An old bell.", Activation: loreExclude, Triggers: []string{}}
 	for _, invalid := range []LoreEntry{
-		{ID: "bell", Kind: "unknown", Title: "The bell"},
-		{ID: "bell", Kind: "object", Title: ""},
-		{ID: "bell", Kind: "object", Title: "Bell", Description: string([]byte{0xff})},
-		{ID: "bell", Kind: "object", Title: "Bell", Included: true},
+		{ID: "bell", Kind: "unknown", Title: "The bell", Activation: loreExclude, Triggers: []string{}},
+		{ID: "bell", Kind: "object", Title: "", Activation: loreExclude, Triggers: []string{}},
+		{ID: "bell", Kind: "object", Title: "Bell", Description: string([]byte{0xff}), Activation: loreExclude, Triggers: []string{}},
+		{ID: "bell", Kind: "object", Title: "Bell", Activation: "unknown", Triggers: []string{}},
+		{ID: "bell", Kind: "object", Title: "Bell", Activation: loreAutomatic, Triggers: []string{}},
+		{ID: "bell", Kind: "object", Title: "Bell", Activation: loreAutomatic, Triggers: []string{strings.Repeat("🦉", 161)}},
+		{ID: "bell", Kind: "object", Title: "Bell", Activation: loreExclude, Triggers: []string{"  "}},
 	} {
 		if _, err := s.SaveLoreEntry(ctx, SaveLoreEntryRequest{target, invalid}); !errors.Is(err, ErrInvalidRequest) {
 			t.Fatal(invalid, err)
 		}
 	}
 	for _, wire := range []string{
-		`{"schemaVersion":4,"epoch":"epoch","adventureId":"story","entry":{"id":"bell","revision":0,"kind":"object","title":"\ud800","description":"","included":false}}`,
-		`{"schemaVersion":4,"epoch":"epoch","adventureId":"story","entry":{"id":"bell","revision":0,"kind":"object","title":"Bell","description":""}}`,
-		`{"schemaVersion":4,"epoch":"epoch","adventureId":"story","entry":{"id":"bell","revision":0,"kind":"object","title":"Bell","description":"","included":false,"extra":1}}`,
+		`{"schemaVersion":4,"epoch":"epoch","adventureId":"story","entry":{"id":"bell","revision":0,"kind":"object","title":"Bell","description":"","activation":"automatic","triggers":["\ud800"]}}`,
+		`{"schemaVersion":4,"epoch":"epoch","adventureId":"story","entry":{"id":"bell","revision":0,"kind":"object","title":"Bell","description":"","activation":"exclude"}}`,
+		`{"schemaVersion":4,"epoch":"epoch","adventureId":"story","entry":{"id":"bell","revision":0,"kind":"object","title":"Bell","description":"","activation":"automatic","triggers":[],"extra":1}}`,
 	} {
 		var req SaveLoreEntryRequest
 		if err := json.Unmarshal([]byte(wire), &req); !errors.Is(err, ErrInvalidRequest) {
@@ -116,7 +149,8 @@ func TestLorebookValidationAndIndependentFork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved.Included = true
+	saved.Activation = loreAutomatic
+	saved.Triggers = []string{"Bells", "belfry"}
 	saved, err = s.SaveLoreEntry(ctx, SaveLoreEntryRequest{target, saved})
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +171,7 @@ func TestLorebookValidationAndIndependentFork(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(copy.Entries, []LoreEntry{want}) {
 		t.Fatal(copy, err)
 	}
-	want.Included = false
+	want.Activation = loreExclude
 	if _, err := s.SaveLoreEntry(ctx, SaveLoreEntryRequest{forkTarget, want}); err != nil {
 		t.Fatal(err)
 	}
