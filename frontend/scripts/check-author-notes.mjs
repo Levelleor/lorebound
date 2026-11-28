@@ -61,7 +61,7 @@ export async function exerciseAuthorNotes(browser, base, artifacts)
     {
       const details = target.locator('#narration-style-panel details.author-notes');
       await details.waitFor();
-      if (!(await details.evaluate(element => element.open))) await details.locator('summary').click();
+      if (!(await details.evaluate(element => element.open))) await details.locator(':scope > summary').click();
       await target.getByLabel('Author notes', { exact: true }).waitFor();
     }
     async function openShelf(target = page)
@@ -80,7 +80,7 @@ export async function exerciseAuthorNotes(browser, base, artifacts)
     const inspection = async () =>
     {
       const details = page.locator('.generation-inspector');
-      if (!(await details.evaluate(element => element.open))) await details.locator('summary').click();
+      if (!(await details.evaluate(element => element.open))) await details.locator(':scope > summary').click();
       return details;
     };
     const dismiss = async () =>

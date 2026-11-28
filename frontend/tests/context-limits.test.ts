@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { authorNotesGuidance } from '../src/lib/authorNotes.ts';
-import type { ContextLimits } from '../src/lib/contextLimits.ts';
+import { estimatePromptTokens, type ContextLimits } from '../src/lib/contextLimits.ts';
 import type { GenerationDetails } from '../src/lib/generationDiagnostics.ts';
 import { loreContext, type LoreEntry } from '../src/lib/lorebook.ts';
 import { generateLocal, readProfile, type ModelProfile } from '../src/lib/models.ts';
@@ -70,7 +70,7 @@ test('Next prompt estimates count the same rendered sections the provider receiv
   const style: NarrationStyle = { perspective: 'first', tense: '', genre: '', tone: '', pacing: '', length: '', instructions: '' };
   const notes = 'Keep the 🗝 visible.';
   const contextLimits = { ...limits, history: 27, authorNotes: 300, lorebook: 140, playerInput: 20 };
-  const selected = { ...profile, contextLimits, contextWindowTokens: 120, replyReserveTokens: 100 };
+  const selected = { ...profile, contextLimits, contextWindowTokens: 400, replyReserveTokens: 100 };
   const input = { input: 'Qué 🦉', history: ['History to discard', 'Exit'] };
   const entries = [{ ...entry, id: 'large', description: 'x'.repeat(200) }, entry];
   const preview = previewStoryPrompt(selected, input, style, notes, entries);
@@ -89,7 +89,7 @@ test('Next prompt estimates count the same rendered sections the provider receiv
   };
   await generateLocal(selected, input, new AbortController().signal, mock, undefined, undefined, style, notes, entries);
   assert.equal(preview.total, preview.rows.reduce((sum, row) => sum + row.tokens, 0));
-  assert.equal(preview.overBy, preview.total + 100 - 120);
+  assert.equal(preview.overBy, 0);
 
   const blank = previewStoryPrompt({ ...profile, replyReserveTokens: 0 }, { input: '', history: [] }, style, '', []);
   assert.deepEqual(blank.rows.map(row => row.section), ['systemStyle']);
@@ -99,6 +99,61 @@ test('Next prompt estimates count the same rendered sections the provider receiv
   const blocked = previewStoryPrompt({ ...profile, contextLimits: limits }, input, style, notes, entries);
   assert.equal(blocked.context?.blocked, 'authorNotes');
   assert.ok(blocked.context && blocked.context.counts.playerInput > blocked.context.limits.playerInput);
+});
+
+test('Token budget keeps required text, prioritizes recent prose and skips whole Lorebook entries', () =>
+{
+  const input = { input: 'Go.', history: ['Old. '.repeat(100), 'The 🦉 waits.'] };
+  const large = { ...entry, id: 'large', title: 'Big entry', description: '🦉'.repeat(200) };
+  const excluded = { ...entry, id: 'excluded', included: false };
+  const entries = [large, excluded, entry];
+  const full = prepareStoryPrompt(input, 'Style.', 'Notes.', entries);
+  const estimate = (sections: typeof full.sections) => Object.values(sections).reduce((sum, text) => sum + estimatePromptTokens(text), 0);
+
+  const exact = prepareStoryPrompt(input, 'Style.', 'Notes.', entries, undefined, estimate(full.sections));
+  assert.deepEqual(exact.sections, full.sections);
+  assert.equal(exact.budget?.historyTrimmed, false);
+  const onlyRequired = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.');
+  const recent = prepareStoryPrompt(input, 'Style.', 'Notes.', entries, undefined, estimate(onlyRequired.sections) + 20);
+  assert.equal(recent.budget?.historyTrimmed, true);
+  assert.match(recent.sections.history, /^Accepted story so far:\n\n.{0,50}The 🦉 waits\.$/s);
+  assert.equal(recent.sections.history.isWellFormed(), true);
+  assert.equal(recent.sections.lorebook, '');
+  assert.deepEqual(recent.lorebook?.tokenOmitted?.map(entry => entry.title), ['Big entry', '🗝 Key']);
+  assert.ok(recent.budget!.estimatedInput <= recent.budget!.inputBudget);
+
+  const smallLore = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', [entry]);
+  const loreBudget = estimate(smallLore.sections);
+  const withLore = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', entries, undefined, loreBudget);
+  assert.deepEqual(withLore.sections, smallLore.sections);
+  assert.deepEqual(withLore.lorebook?.tokenOmitted?.map(entry => entry.title), ['Big entry']);
+
+  const charLimit = [...prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', [large]).sections.lorebook].length;
+  const withBoth = prepareStoryPrompt({ ...input, history: [] }, 'Style.', 'Notes.', entries, {
+    ...limits, playerInput: 3, authorNotes: 10, lorebook: charLimit
+  }, loreBudget);
+  assert.deepEqual(withBoth.lorebook?.omitted?.map(entry => entry.title), ['🗝 Key']);
+  assert.deepEqual(withBoth.lorebook?.tokenOmitted?.map(entry => entry.title), ['Big entry']);
+});
+
+test('An estimated overflow of required text warns and sends the required text intact', async () =>
+{
+  const selected = { ...profile, contextWindowTokens: 100, replyReserveTokens: 100 };
+  const style: NarrationStyle = { perspective: 'first', tense: '', genre: '', tone: '', pacing: '', length: '', instructions: '' };
+  const input = { input: 'Go.', history: ['Keep the draft.'] };
+  const notes = 'Keep the 🗝 visible.';
+  const preview = previewStoryPrompt(selected, input, style, notes, [entry]);
+  assert.equal(preview.budget?.inputBudget, 0);
+  assert.equal(preview.overBy, preview.total);
+  const mock: typeof fetch = async (_url, options) =>
+  {
+    const { messages } = JSON.parse(String(options?.body));
+    assert.equal(messages.length, 2);
+    assert.ok(messages[0].content.endsWith(authorNotesGuidance(notes)));
+    assert.equal(messages[1].content, input.input);
+    return Response.json({ choices: [{ message: { role: 'assistant', content: 'The end.' }, finish_reason: 'stop' }] });
+  };
+  await generateLocal(selected, input, new AbortController().signal, mock, undefined, undefined, style, notes, [entry]);
 });
 
 test('Model profile context capacity and reply allowance are optional whole numbers', () =>

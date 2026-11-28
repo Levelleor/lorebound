@@ -6,6 +6,7 @@ export async function exerciseLorebook(browser, base)
 {
   const requests = [];
   let overflow = false;
+  let nextOverflow = null;
   const server = createServer(async (request, response) =>
   {
     response.setHeader('Access-Control-Allow-Origin', base);
@@ -15,10 +16,10 @@ export async function exerciseLorebook(browser, base)
     const bytes = [];
     for await (const chunk of request) bytes.push(chunk);
     requests.push(JSON.parse(Buffer.concat(bytes).toString()));
-    response.writeHead(overflow ? 400 : 200, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify(overflow
-      ? { error: { code: 'context_length_exceeded', message: 'Fixture provider details.' } }
-      : { choices: [{ message: { role: 'assistant', content: 'The brass shutters swing open.' }, finish_reason: 'stop' }] }));
+    const error = nextOverflow ?? (overflow ? { error: { code: 'context_length_exceeded', message: 'Fixture provider details.' } } : null);
+    nextOverflow = null;
+    response.writeHead(error ? 400 : 200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify(error ?? { choices: [{ message: { role: 'assistant', content: 'The brass shutters swing open.' }, finish_reason: 'stop' }] }));
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const context = await browser.newContext();
@@ -135,7 +136,7 @@ export async function exerciseLorebook(browser, base)
     const inspector = page.locator('.generation-inspector');
     const inspect = async () =>
     {
-      if (!(await inspector.evaluate(element => element.open))) await inspector.locator('summary').click();
+      if (!(await inspector.evaluate(element => element.open))) await inspector.locator(':scope > summary').click();
       return inspector.locator('.lorebook-guidance').textContent();
     };
     await button('Generate continuation').click();
@@ -283,7 +284,7 @@ export async function exerciseLorebook(browser, base)
     await page.getByRole('alert').getByText(/player input section has .* its limit is 4/).waitFor();
     assert.equal(requests.length, 3, 'Over-limit input never reaches the provider');
     assert.equal(await input.inputValue(), draft.text);
-    await inspector.locator('summary').click();
+    await inspector.locator(':scope > summary').click();
     await inspector.getByText(/No request was sent/).waitFor();
     assert.equal(await inspector.locator('.lorebook-guidance').count(), 0);
 
@@ -345,6 +346,62 @@ export async function exerciseLorebook(browser, base)
     await button('Retry').click();
     await page.getByRole('alert').getByText(/exceeds the model’s context capacity/).waitFor();
     assert.equal(await input.inputValue(), 'Next.');
+    assert.equal(requests.length, 7, 'A generic overflow does not send another request');
+    overflow = false;
+
+    const required = async () => (await Promise.all(['System & style', 'Author notes', 'Player input']
+      .map(section => promptRow(section).locator('dd').textContent()))).reduce((sum, count) => sum + Number(count), 0);
+    const smallWindow = await required() + 3200 + 7;
+    const saveWindow = async (capacity, reserve, target = page) =>
+    {
+      await target.getByLabel('Model context limit (tokens)').fill(String(capacity));
+      await target.getByLabel('Reply allowance (tokens)').fill(String(reserve));
+      await button('Save and use profile', target).click();
+      await preset(target).waitFor({ state: 'detached' });
+    };
+    await openModels();
+    await saveWindow(smallWindow, 3200);
+    await panel.getByText('Older story trimmed to the estimated token budget.').waitFor();
+    await panel.getByText('Skipped lore: Observatory. Estimated token budget.').waitFor();
+    await button('Generate continuation').click();
+    await proposal.waitFor();
+    assert.doesNotMatch(requests[7].messages[0].content, /Observatory|🗝 Key/);
+    assert.equal(requests[7].messages[1].content, 'Accepted story so far:\n\npen.');
+    assert.equal(await promptRow('Recent story').locator('dd').textContent(), String(estimate(requests[7].messages[1].content)));
+
+    const retrySettings = await context.newPage();
+    retrySettings.on('pageerror', error => errors.push(error.message));
+    await retrySettings.goto(page.url());
+    await openModels(retrySettings);
+    await limit('Accepted history', retrySettings).fill('100');
+    await retrySettings.waitForFunction(() => !document.querySelector('[aria-label="Close model settings"]').disabled);
+    await saveWindow(12000, 0, retrySettings);
+    const savedStory = await call('Read');
+    nextOverflow = { error: { code: 400, type: 'exceed_context_size_error', message: 'Fixture provider details.', n_ctx: 60, n_prompt_tokens: 62 } };
+    await button('Retry').click();
+    await proposal.waitFor();
+    assert.equal(requests.length, 10, 'Measured overflow produces exactly one automatic retry');
+    const [initial, retry] = requests.slice(8);
+    assert.equal(retry.model, initial.model);
+    assert.deepEqual(retry.messages[0], initial.messages[0]);
+    assert.deepEqual(retry.messages.at(-1), initial.messages.at(-1));
+    assert.equal(estimate(initial.messages[1].content) - estimate(retry.messages[1].content), 5);
+    assert.deepEqual(await call('Read'), savedStory);
+    assert.equal(await input.inputValue(), 'Next.');
+    await inspect();
+    const attempts = inspector.locator('.story-request');
+    await attempts.nth(0).locator('summary').click();
+    await attempts.nth(0).getByText('Server reported 62 input tokens and a 60-token context window.').waitFor();
+    await attempts.nth(1).locator('summary').click();
+    await attempts.nth(1).getByText(/target of 5 estimated tokens/).waitFor();
+    assert.deepEqual(await attempts.nth(0).locator('pre').allTextContents(), initial.messages.map(message => message.content));
+    assert.deepEqual(await attempts.nth(1).locator('pre').allTextContents(), retry.messages.map(message => message.content));
+    await openModels(retrySettings);
+    await saveWindow(12000, 3200, retrySettings);
+    await retrySettings.close();
+    await panel.getByText('3,200 tokens reserved for the reply in this preview.').waitFor();
+    assert.deepEqual(await attempts.nth(1).locator('pre').allTextContents(), retry.messages.map(message => message.content));
+
     for (const [width, theme] of [[390, 'bright'], [768, 'dark'], [1024, 'bright'], [1440, 'dark']])
     {
       await page.setViewportSize({ width, height: 800 });
@@ -374,11 +431,11 @@ export async function exerciseLorebook(browser, base)
     await tab('Context').click();
     await panel.getByText(/≈ .*12,000/).waitFor();
     assert.deepEqual(await panel.locator('.prompt-breakdown dt').allTextContents(), ['System & style']);
-    assert.equal(requests.length, 7, 'Changing adventures previews a fresh prompt without contacting the provider');
+    assert.equal(requests.length, 10, 'Changing adventures previews a fresh prompt without contacting the provider');
     assert.deepEqual(errors, []);
     await call('SaveConnections', { ...connectionTarget, expectedRevision: (await savedSettings()).revision, mode: connections.mode, activeProfileId: connections.activeProfileId, profiles: connections.profiles });
     console.log('PASS: real Lorebook and context presets, SQLite saves, prompt limits and inspector with simulated provider replies, cross-tab Retry, overflow, read failure and Stop');
-    console.log('PASS: live Context sidebar, prompt estimates, saved model budget, responsive layouts and adventure isolation');
+    console.log('PASS: live Context sidebar, character and token omissions, measured overflow retry, responsive layouts and adventure isolation');
   }
   finally { await context.close(); await new Promise(resolve => server.close(resolve)); }
 }

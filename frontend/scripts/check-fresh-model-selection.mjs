@@ -296,7 +296,7 @@ export async function exerciseFreshModelSelection(browser, base, artifacts)
     await delayed.release();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await assertSource(second);
-    await page.locator('.generation-inspector summary').click();
+    await page.locator('.generation-inspector > summary').click();
     if (artifacts)
     {
       for (const theme of ['dark', 'bright'])

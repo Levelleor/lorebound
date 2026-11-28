@@ -108,7 +108,7 @@ export async function exerciseNamedServers(browser, base, artifacts)
       const proposal = page.getByRole('region', { name: 'Proposed turn', exact: true });
       await generate();
       await proposal.waitFor();
-      await page.locator('.generation-inspector summary').click();
+      await page.locator('.generation-inspector > summary').click();
       const serverType = page.locator('.generation-inspector dt').filter({ hasText: /^Server type$/ }).locator('+ dd');
       assert.equal(await serverType.innerText(), label);
       assert.deepEqual(await read(), before);
@@ -136,7 +136,7 @@ export async function exerciseNamedServers(browser, base, artifacts)
           {
             await proposal.waitFor();
             const inspector = page.locator('.generation-inspector');
-            if (!await inspector.evaluate(element => element.open)) await inspector.locator('summary').click();
+            if (!await inspector.evaluate(element => element.open)) await inspector.locator(':scope > summary').click();
             assert.equal(await serverType.innerText(), label);
             assert.deepEqual(await read(), before);
             await page.getByRole('button', { name: 'Accept turn', exact: true }).click();

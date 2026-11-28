@@ -4,6 +4,7 @@ import { generateLocal, modelError, type ModelProfile } from '../src/lib/models.
 import { StoryCoordinator, type Generator } from '../src/lib/coordinator.ts';
 import type { GenerationDetails } from '../src/lib/generationDiagnostics.ts';
 import type { Snapshot } from '../src/lib/library.ts';
+import type { StoryPromptMessage } from '../src/lib/storyPrompt.ts';
 
 const profile: ModelProfile = { id: 'profile', name: 'Chosen connection', kind: 'custom', baseUrl: 'http://localhost:8081/v1', model: 'requested-model', timeoutMs: 1000 };
 const input = { input: 'Private player prose.', history: ['Private accepted prose.'] };
@@ -32,19 +33,21 @@ test('DEV-004D: completed diagnostics capture the actual request and whitelist o
 {
   const selected = { ...profile };
   const updates: GenerationDetails[] = [];
+  let messages: StoryPromptMessage[] = [];
   await generateLocal(selected, input, new AbortController().signal, async (_url, options) =>
   {
     const body = JSON.parse(String(options?.body));
     assert.deepEqual(Object.keys(body).sort(), ['messages', 'model', 'stream']);
     assert.equal(body.model, profile.model);
+    messages = body.messages;
     selected.name = 'Edited'; selected.model = 'Edited'; selected.timeoutMs = 300000;
     return json({ prompt_tokens: 0, completion_tokens: 12, total_tokens: 99, secret: 'SECRET_USAGE' });
   }, undefined, details => updates.push(details));
   assert.deepEqual(updates, [
-    { profileName: profile.name, server: profile.kind, requestedModel: profile.model, streaming: false, timeoutMs: 1000, usage: null },
-    { profileName: profile.name, server: profile.kind, requestedModel: profile.model, streaming: false, timeoutMs: 1000, usage: { prompt: 0, completion: 12, total: 99 } }
+    { profileName: profile.name, server: profile.kind, requestedModel: profile.model, streaming: false, timeoutMs: 1000, requests: [{ messages }], usage: null },
+    { profileName: profile.name, server: profile.kind, requestedModel: profile.model, streaming: false, timeoutMs: 1000, requests: [{ messages }], usage: { prompt: 0, completion: 12, total: 99 } }
   ]);
-  assert.doesNotMatch(JSON.stringify(updates), /SECRET_USAGE|Private|baseUrl|messages|adventure/);
+  assert.doesNotMatch(JSON.stringify(updates), /SECRET_USAGE|baseUrl|A valid continuation|adventure/);
 });
 
 test('DEV-004D: absent or malformed usage never rejects valid prose or invents counts', async () =>

@@ -84,7 +84,7 @@ export async function exerciseStreaming(browser, base, artifacts)
     await begin();
     await inspector().getByText('Generation details · In progress', { exact: true }).waitFor();
     assert.equal(await inspector().evaluate(element => element.open), false);
-    await inspector().locator('summary').focus();
+    await inspector().locator(':scope > summary').focus();
     await page.keyboard.press('Enter');
     assert.equal(await inspector().evaluate(element => element.open), true, 'Native disclosure supports keyboard access');
     assert.equal(await detail('Browser elapsed').innerText(), 'Available when this attempt ends');
@@ -122,8 +122,8 @@ export async function exerciseStreaming(browser, base, artifacts)
       {
         await page.setViewportSize({ width, height: 900 });
         await inspector().scrollIntoViewIfNeeded();
-        await inspector().locator('summary').focus();
-        assert.equal(await inspector().locator('summary').evaluate(element => element === document.activeElement), true);
+        await inspector().locator(':scope > summary').focus();
+        assert.equal(await inspector().locator(':scope > summary').evaluate(element => element === document.activeElement), true);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.equal(await inspector().evaluate(element => element.scrollWidth <= element.clientWidth), true);
         const accept = page.getByRole('button', { name: 'Accept turn', exact: true });
@@ -202,7 +202,7 @@ export async function exerciseStreaming(browser, base, artifacts)
     await page.getByLabel('Stream output', { exact: false }).uncheck();
     await page.getByRole('button', { name: 'Generate continuation', exact: true }).click();
     await proposal().getByText('Completed response mode still works.', { exact: true }).waitFor();
-    await inspector().locator('summary').click();
+    await inspector().locator(':scope > summary').click();
     assert.equal(await detail('Response mode').innerText(), 'Completed response');
     assert.match(await inspector().innerText(), /No valid usage reported/);
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
