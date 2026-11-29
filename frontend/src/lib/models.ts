@@ -9,8 +9,9 @@ import type { DiagnosticsObserver, GenerationDetails, StoryRequestDetails, Token
 import type { NarrationStyle } from './narration.ts';
 import { readAuthorNotesText } from './authorNotes.ts';
 import type { LoreEntry } from './lorebook.ts';
-import { contextSectionLabels, estimatePromptTokens, isContextLimits, type ContextLimits } from './contextLimits.ts';
-import { prepareLocalStoryPrompt, trimHistoryToTokens } from './storyPrompt.ts';
+import { contextSectionLabels, characterCount, estimatePromptTokens, isContextLimits, type ContextLimits } from './contextLimits.ts';
+import { validCompaction, type CompactionPlan, type CompactionSettings, type HistoryPart } from './compaction.ts';
+import { fitHistoryParts, omittedHistory, prepareLocalStoryPrompt, trimHistoryToTokens } from './storyPrompt.ts';
 
 export interface ModelProfile
 {
@@ -23,6 +24,7 @@ export interface ModelProfile
   contextLimits?: ContextLimits;
   contextWindowTokens?: number;
   replyReserveTokens?: number;
+  compaction?: CompactionSettings;
 }
 
 export const maxModelContextTokens = 1000000000;
@@ -48,7 +50,7 @@ export function modelError(cause: unknown): string
 export function readProfile(value: unknown): ModelProfile
 {
   if (!isObject(value) || Object.keys(value).some(key => !['id', 'name', 'kind', 'baseUrl', 'model', 'timeoutMs',
-    'contextLimits', 'contextWindowTokens', 'replyReserveTokens'].includes(key)) || !isID(value.id)
+    'contextLimits', 'contextWindowTokens', 'replyReserveTokens', 'compaction'].includes(key)) || !isID(value.id)
     || !isModelServer(value.kind)
     || typeof value.name !== 'string' || !value.name.trim() || !value.name.isWellFormed() || [...value.name].length > 80
     || typeof value.model !== 'string' || !value.model.trim() || !value.model.isWellFormed() || [...value.model].length > 200
@@ -61,6 +63,7 @@ export function readProfile(value: unknown): ModelProfile
     || (Object.hasOwn(value, 'replyReserveTokens') && (!Number.isInteger(value.replyReserveTokens)
       || Number(value.replyReserveTokens) < 0 || Number(value.replyReserveTokens) > (Number(value.contextWindowTokens) || maxModelContextTokens))))
     throw new ModelError('Enter a positive model context limit and a reply allowance within that limit, in whole tokens.');
+  if (Object.hasOwn(value, 'compaction') && !validCompaction(value.compaction)) throw new ModelError('Enter valid compaction sizes and percentages.');
   endpointUrl(value.baseUrl);
   return value as unknown as ModelProfile;
 }
@@ -84,7 +87,16 @@ function readUsage(value: unknown): TokenUsage | null
 {
   if (!isObject(value)) return null;
   const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
-  const usage = { prompt: count(value.prompt_tokens), completion: count(value.completion_tokens), total: count(value.total_tokens) };
+  const prompt = isObject(value.prompt_tokens_details) ? value.prompt_tokens_details : {};
+  const completion = isObject(value.completion_tokens_details) ? value.completion_tokens_details : {};
+  const cached = count(value.prompt_cache_hit_tokens) ?? count(prompt.cached_tokens);
+  const uncached = count(value.prompt_cache_miss_tokens);
+  const reasoning = count(completion.reasoning_tokens);
+  const cacheWrites = count(prompt.cache_write_tokens);
+  const cost = typeof value.cost === 'number' && Number.isFinite(value.cost) && value.cost >= 0 ? value.cost : null;
+  const usage = { prompt: count(value.prompt_tokens), completion: count(value.completion_tokens), total: count(value.total_tokens),
+    ...(cached === null ? {} : { cached }), ...(uncached === null ? {} : { uncached }),
+    ...(reasoning === null ? {} : { reasoning }), ...(cacheWrites === null ? {} : { cacheWrites }), ...(cost === null ? {} : { cost }) };
   return Object.values(usage).some(value => value !== null) ? usage : null;
 }
 
@@ -239,10 +251,11 @@ export async function testConnection(profile: ModelEndpoint & Pick<ModelProfile,
   return 'complete';
 }
 
-export async function generateLocal(profile: ModelProfile, input: GenerationInput, signal: AbortSignal, fetcher: typeof fetch = fetch, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[]): Promise<string>
+export async function generateLocal(profile: ModelProfile, input: GenerationInput, signal: AbortSignal, fetcher: typeof fetch = fetch, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[], memory?: readonly HistoryPart[],
+  recoverMemory?: (window: number, budget: number) => Promise<readonly HistoryPart[] | undefined>): Promise<string>
 {
   const selected = structuredClone(readProfile(profile));
-  const { messages, sections, lorebook, context, budget, narration } = prepareLocalStoryPrompt(input, style, authorNotes, loreEntries, selected);
+  const { messages, sections, lorebook, context, budget, narration, historyParts } = prepareLocalStoryPrompt(input, style, authorNotes, loreEntries, selected, memory);
   const details: GenerationDetails = {
     profileName: selected.name,
     server: selected.kind,
@@ -264,7 +277,8 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
     throw new ModelError(`The ${contextSectionLabels[section].toLowerCase()} section has ${context.counts[section]} characters and its limit is ${context.limits[section]}. Shorten the text or raise the limit in Models. Your input is retained.`);
   }
   const requests: StoryRequestDetails[] = [];
-  let request: StoryRequestDetails = { messages };
+  const totalHistory = memory?.at(-1)?.end ?? 0;
+  let request: StoryRequestDetails = { messages, ...(historyParts ? { omittedHistory: omittedHistory(historyParts, totalHistory) } : {}) };
   let receivedProse = false;
   const progress = onProgress && ((text: string) =>
   {
@@ -309,10 +323,16 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
           const remaining = estimatePromptTokens(sections.history) - historyTrimTarget;
           if (inputBudget > 0 && remaining >= 0)
           {
-            const history = trimHistoryToTokens(sections.history, remaining);
+            const recovered = await recoverMemory?.(counts.contextWindow, inputBudget);
+            signal.throwIfAborted();
+            const recoveredHistory = recovered && fitHistoryParts(recovered, selected.contextLimits?.history, remaining + historyTrimTarget);
+            const fitted = recoveredHistory && estimatePromptTokens(recoveredHistory.text) <= remaining
+              ? recoveredHistory : historyParts ? fitHistoryParts(historyParts, undefined, remaining) : undefined;
+            const history = fitted?.text ?? trimHistoryToTokens(sections.history, remaining);
             next = {
               messages: [messages[0], ...(history ? [{ role: 'user' as const, content: history }] : []), messages.at(-1)!],
-              historyTrimTarget
+              historyTrimTarget,
+              ...(fitted ? { omittedHistory: omittedHistory(fitted.parts, totalHistory || recovered?.at(-1)?.end || 0) } : {})
             };
           }
           else retrySkipped = 'insufficient-history';
@@ -340,4 +360,48 @@ async function readCompletedContinuation(response: Response, signal: AbortSignal
   try { plainTextToDocument(message.content); }
   catch { throw new ModelError('The server returned empty, malformed or oversized prose. No proposal was retained.'); }
   return { text: message.content, usage: isObject(value) ? readUsage(value.usage) : null };
+}
+
+export async function generateCompaction(profile: ModelProfile, plan: CompactionPlan, signal: AbortSignal, fetcher: typeof fetch = fetch)
+{
+  const body = { model: profile.model, stream: false, messages: plan.messages };
+  const result = profile.kind === 'ollama'
+    ? await generateOllama(profile, { ...body, options: { num_predict: plan.output } }, signal, fetcher)
+    : await requestValue(profile, 'chat/completions', signal, readCompletedContinuation, { ...body, max_tokens: plan.output }, fetcher);
+  const text = result.text.trim();
+  if (characterCount(text) >= plan.sourceCharacters || estimatePromptTokens(text) >= estimatePromptTokens(plan.messages[1].content))
+    throw new ModelError('The summary did not reduce the history size.');
+  return { text, usage: result.usage };
+}
+
+export async function resolveModelCapacity(profile: ModelProfile, signal: AbortSignal, fetcher: typeof fetch = fetch):
+  Promise<{ window: number | undefined; source: string; maxOutput?: number }>
+{
+  const manual = profile.contextWindowTokens;
+  let discovered: number | undefined;
+  let maxOutput: number | undefined;
+  try
+  {
+    const flashMetadata = profile.kind === 'custom' && profile.model === 'deepseek-flash';
+    if (profile.kind === 'ollama' || profile.kind === 'vllm' || flashMetadata)
+    {
+      const ollama = profile.kind === 'ollama';
+      const value = await requestValue({ ...profile, timeoutMs: Math.min(2500, profile.timeoutMs) },
+        ollama ? 'ps' : 'models', signal, readJson, undefined, fetcher);
+      const models = isObject(value) ? (ollama ? value.models : value.data) : null;
+      if (Array.isArray(models))
+      {
+        const matching = models.filter(entry => isObject(entry) && (ollama ? entry.name : entry.id) === profile.model);
+        const model = matching.length === 1 ? matching[0] : undefined;
+        const capacity = ollama ? model?.context_length : model?.max_model_len ?? model?.context_window;
+        if (Number.isSafeInteger(capacity) && capacity > 0 && capacity <= maxModelContextTokens) discovered = capacity;
+        const output = model?.max_output_tokens;
+        if (Number.isSafeInteger(output) && output > 0 && output <= maxModelContextTokens) maxOutput = output;
+      }
+    }
+  }
+  catch { signal.throwIfAborted(); }
+  const source = discovered !== undefined && (manual === undefined || discovered < manual)
+    ? { window: discovered, source: 'Endpoint' } : { window: manual, source: manual === undefined ? 'Unknown' : 'Saved limit' };
+  return maxOutput === undefined ? source : { ...source, maxOutput };
 }

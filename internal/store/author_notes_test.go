@@ -192,7 +192,7 @@ func TestAuthorNotesUpgradeAndRollback(t *testing.T) {
 			wantNotes := ""
 			if test.version == 8 {
 				wantNotes = "Keep the saved direction. 🦉"
-				if _, err := s.db.Exec(`CREATE TABLE author_notes (
+				if _, err := s.db.Exec(revertCompaction + `CREATE TABLE author_notes (
  adventure_id TEXT PRIMARY KEY REFERENCES adventures(id) ON DELETE CASCADE,
  revision INTEGER NOT NULL, notes TEXT NOT NULL);
  PRAGMA user_version=8;`); err != nil {
@@ -207,7 +207,7 @@ func TestAuthorNotesUpgradeAndRollback(t *testing.T) {
 					}
 				}
 			} else {
-				if _, err := s.db.Exec(`PRAGMA user_version=7`); err != nil {
+				if _, err := s.db.Exec(revertCompaction + `PRAGMA user_version=7`); err != nil {
 					t.Fatal(err)
 				}
 				if test.fail {

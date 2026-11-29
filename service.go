@@ -63,3 +63,19 @@ func (s *LibraryService) ReadLorebook(req store.ReadRequest) (store.Lorebook, er
 func (s *LibraryService) SaveLoreEntry(req store.SaveLoreEntryRequest) (store.LoreEntry, error) {
 	return s.store.SaveLoreEntry(context.Background(), req)
 }
+
+func (s *LibraryService) ReadCompactions(req store.ReadRequest) (store.CompactionState, error) {
+	return s.store.ReadCompactions(context.Background(), req)
+}
+
+func (s *LibraryService) SaveCompactionPolicy(req store.CompactionPolicy) (store.CompactionState, error) {
+	return s.store.SaveCompactionPolicy(context.Background(), req)
+}
+
+func (s *LibraryService) BeginCompaction(req store.CompactionJob) error {
+	return s.store.BeginCompaction(context.Background(), req)
+}
+
+func (s *LibraryService) FinishCompaction(req store.FinishCompactionRequest) error {
+	return s.store.FinishCompaction(context.Background(), req)
+}

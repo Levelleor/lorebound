@@ -8,7 +8,11 @@
   import ContextSidebar from '../lib/ContextSidebar.svelte';
   import { ModelError, generateLocal, type Connections } from '../lib/models';
   import { simulatedGeneration, type GenerationInput } from '../lib/coordinator';
-  import type { DiagnosticsObserver } from '../lib/generationDiagnostics';
+  import { compactionKey, foregroundCompaction, loadStoryMemory, proactiveCompaction, runCompaction, storyMemory, type LoadedMemory } from '../lib/storyMemory';
+  import { recordCompactionSample, recordNarrationSample, usageKey } from '../lib/compactionCosts';
+  import type { StoryRequestDetails } from '../lib/generationDiagnostics';
+  import type { CompactionPlan } from '../lib/compaction';
+  import type { CompactionAttemptDetails, DiagnosticsObserver } from '../lib/generationDiagnostics';
   import { schemaVersion } from '../lib/library';
   import type { Projection } from '../lib/story';
 
@@ -30,6 +34,83 @@
   let pendingModelRead: AbortSignal | null = null;
   let promptDraft: string | null = null;
   let promptProjection: Projection | null = null;
+  let idleWork: AbortController | null = null;
+  let idleDone: Promise<void> | null = null;
+  let compactionRunning = false;
+  let compactionAttempt: CompactionAttemptDetails | null = null;
+  let recentNarration: { key: string; messages: StoryRequestDetails['messages']; history: GenerationInput['history'] } | null = null;
+  let failedPlan: { key: string; plan: CompactionPlan; snapshot: Snapshot; modelRevision: number } | null = null;
+
+  function stopIdle()
+  {
+    idleWork?.abort();
+  }
+
+  function sameStory(snapshot: Snapshot): boolean
+  {
+    return current?.epoch === snapshot.epoch && current.adventure.id === snapshot.adventure.id
+      && current.adventure.version === snapshot.adventure.version;
+  }
+
+  async function compact(snapshot: Snapshot, loaded: LoadedMemory, plan: CompactionPlan, signal: AbortSignal, idle: boolean, onDispatch?: (attempt: CompactionAttemptDetails) => void)
+  {
+    const key = compactionKey(plan, snapshot, loaded.modelRevision, loaded.state?.revision ?? 0);
+    if (key === failedPlan?.key) return;
+    compactionRunning = true;
+    try
+    {
+      const result = await runCompaction(snapshot, loaded, plan, signal, idle, onDispatch);
+      loaded.state = result.state;
+      if (sameStory(snapshot))
+      {
+        compactionAttempt = result.attempt;
+        recordCompactionSample(usageKey(snapshot.epoch, snapshot.adventure.id, loaded.profile), result.attempt);
+        if (result.attempt.error && !signal.aborted && !result.attempt.error.includes('already running'))
+          failedPlan = { key, plan, snapshot, modelRevision: loaded.modelRevision };
+        else if (!result.attempt.error) failedPlan = null;
+      }
+      return result.attempt;
+    }
+    finally { compactionRunning = false; }
+  }
+
+  function scheduleCompaction(snapshot: Snapshot, retry = false)
+  {
+    if (idleWork || document.visibilityState !== 'visible' || modelLocked || !sameStory(snapshot)) return;
+    const work = new AbortController();
+    idleWork = work;
+    const failed = retry ? failedPlan : null;
+    if (retry) failedPlan = null;
+    idleDone = (async () =>
+    {
+      const settings = await host.readConnections(snapshot.epoch);
+      const profile = settings.mode === 'local' && settings.profiles.find(value => value.id === settings.activeProfileId);
+      if (!profile || !sameStory(snapshot) || work.signal.aborted) return;
+      const loaded = await loadStoryMemory(snapshot, profile, settings.revision, work.signal);
+      if (!loaded.state || !sameStory(snapshot)) return;
+      if (failed && failed.snapshot.adventure.id === snapshot.adventure.id
+        && failed.snapshot.adventure.version === snapshot.adventure.version && failed.modelRevision === settings.revision)
+      {
+        await compact(snapshot, loaded, failed.plan, work.signal, false);
+        return;
+      }
+      if (!loaded.state.idle) return;
+      for (const kind of ['raw', 'merge'] as const)
+      {
+        if (work.signal.aborted || !sameStory(snapshot) || document.visibilityState !== 'visible') break;
+        const plan = proactiveCompaction(loaded, kind);
+        if (plan) await compact(snapshot, loaded, plan, work.signal, true);
+      }
+    })().catch(() => {}).finally(() =>
+    {
+      if (idleWork === work)
+      {
+        idleWork = null;
+        idleDone = null;
+      }
+    });
+  }
+
   $: activeProfile = connections?.profiles.find(profile => profile.id === connections?.activeProfileId);
   $: narrationLabel = pendingModelRead ? 'Reading model settings…'
     : !connections ? 'Models · Settings unavailable'
@@ -65,6 +146,7 @@
   async function narrate(request: GenerationInput, signal: AbortSignal, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver): Promise<string>
   {
     signal.throwIfAborted();
+    stopIdle();
     const snapshot = current;
     if (!snapshot) throw new ModelError('Open an adventure before generating.');
     // A startup read must never overwrite the selection captured by this attempt.
@@ -132,12 +214,57 @@
       throw new ModelError('Lorebook entries could not be read. Open Lorebook and reload entries before trying again. Your input is retained.');
     }
     signal.throwIfAborted();
-    return generateLocal(profile, request, signal, fetch, onProgress, onDiagnostics, narration.style, notes.notes, lorebook.entries);
+    if (idleDone) await idleDone;
+    signal.throwIfAborted();
+    const loaded = await loadStoryMemory(snapshot, profile, settings.revision, signal);
+    const guidance = { style: narration.style, notes: notes.notes, lore: lorebook.entries };
+    const attempts: CompactionAttemptDetails[] = [];
+    let attempted = false;
+    const compactForNarration = async (plan: CompactionPlan) =>
+    {
+      attempted = true;
+      const result = await compact(snapshot, loaded, plan, signal, false, attempt =>
+      {
+        onDiagnostics?.({ profileName: profile.name, server: profile.kind, requestedModel: profile.model,
+          streaming: Boolean(onProgress), timeoutMs: profile.timeoutMs, usage: null, compaction: [attempt] });
+      });
+      if (result) attempts.push(result);
+      signal.throwIfAborted();
+    };
+    const plan = foregroundCompaction(loaded, request, guidance);
+    if (plan) await compactForNarration(plan);
+    const memory = () => loaded.state && (loaded.state.summaries.length || attempted) ? storyMemory(loaded).parts : undefined;
+    const observe: DiagnosticsObserver = detail =>
+    {
+      const messages = detail.requests?.at(-1)?.messages;
+      if (messages && detail.usage)
+      {
+        const key = usageKey(snapshot.epoch, snapshot.adventure.id, profile);
+        const sample = { key, messages, history: request.history };
+        if (detail.requests?.length === 1)
+          recordNarrationSample(key, detail.usage, sample, recentNarration?.key === key ? recentNarration : undefined);
+        recentNarration = sample;
+      }
+      onDiagnostics?.(attempts.length ? { ...detail, compaction: [...attempts] } : detail);
+    };
+    return generateLocal(loaded.profile, request, signal, fetch, onProgress, observe, narration.style, notes.notes, lorebook.entries,
+      memory(), async (window, budget) =>
+      {
+        if (attempted) return;
+        loaded.profile = { ...loaded.profile, contextWindowTokens: Math.min(loaded.profile.contextWindowTokens ?? window, window) };
+        const recovery = foregroundCompaction(loaded, request, guidance, budget);
+        if (recovery)
+        {
+          await compactForNarration(recovery);
+          return memory();
+        }
+      });
   }
 
   function modelsSaved(value: Connections)
   {
     if (value.epoch !== library?.epoch) return;
+    stopIdle();
     ++modelSequence;
     connections = value;
   }
@@ -158,6 +285,9 @@
     window.history.pushState({}, '', url);
   }
   async function load() {
+    stopIdle();
+    failedPlan = null;
+    compactionAttempt = null;
     const sequence = ++loadSequence;
     busy = true; error = ''; current = null; storyLocked = false; modelLocked = false; modelsOpen = false; storyStatus = '✓ Saved';
     try {
@@ -211,8 +341,10 @@
   onMount(() => {
     const ready = () => { void load(); };
     if (window.wails) ready(); else window.addEventListener('wails:runtime:ready', ready, { once: true });
+    const visibility = () => { if (document.visibilityState !== 'visible') stopIdle(); };
     window.addEventListener('popstate', ready);
-    return () => { loadSequence++; modelSequence++; window.removeEventListener('wails:runtime:ready', ready); window.removeEventListener('popstate', ready); };
+    document.addEventListener('visibilitychange', visibility);
+    return () => { stopIdle(); document.removeEventListener('visibilitychange', visibility); loadSequence++; modelSequence++; window.removeEventListener('wails:runtime:ready', ready); window.removeEventListener('popstate', ready); };
   });
 </script>
 
@@ -245,8 +377,10 @@
   <div class="workspace">
     {#key current.adventure.id}
       <StoryWorkspace snapshot={current} mobileHidden={mobileView !== 'story'} generateNarration={narrate} sourceLabel={narrationLabel} canStream={connections?.mode === 'local' && Boolean(activeProfile)}
+        onAccepted={scheduleCompaction}
         onUpdate={(update) =>
         {
+          if (!sameStory(update.snapshot) || update.modelLocked) stopIdle();
           current = update.snapshot;
           storyStatus = update.status;
           storyLocked = update.locked;
@@ -257,7 +391,8 @@
     {/key}
     {#key current.epoch + ':' + current.adventure.id}
       <ContextSidebar mobileHidden={mobileView !== 'world'} epoch={current.epoch} adventureId={current.adventure.id}
-        profile={activeProfile} draft={promptDraft} projection={promptProjection} onRefreshModels={refreshPreviewModels} />
+        profile={activeProfile} draft={promptDraft} projection={promptProjection} onRefreshModels={refreshPreviewModels}
+        {compactionRunning} {compactionAttempt} onRetryCompaction={() => current && scheduleCompaction(current, true)} onPolicyChanged={idle => { if (!idle) stopIdle(); }} />
     {/key}
   </div>
 {:else}

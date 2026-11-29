@@ -29,6 +29,11 @@ export async function exerciseOllama(browser, base, artifacts)
       response.end(JSON.stringify(discoveryFails ? { error: 'Not available' } : { models: [{ name: 'native-fixture' }] }));
       return;
     }
+    if (request.url === '/api/ps')
+    {
+      response.end(JSON.stringify({ models: [{ name: 'native-fixture', context_length: 8192 }] }));
+      return;
+    }
     if (request.url !== '/api/chat' || behavior === 'missing') { response.writeHead(404); response.end('PRIVATE'); return; }
     if (!body.stream)
     {
@@ -225,7 +230,7 @@ export async function exerciseOllama(browser, base, artifacts)
       assert.equal(request.headers.authorization, undefined);
       assert.equal(request.headers.cookie, undefined);
       assert.equal(request.headers.referer, undefined);
-      assert.ok(['/api/tags', '/api/chat'].includes(request.path));
+      assert.ok(['/api/tags', '/api/ps', '/api/chat'].includes(request.path));
     }
     const testRequest = requests.find(request => request.body?.options);
     assert.deepEqual(testRequest.body.options, { num_predict: 32 });

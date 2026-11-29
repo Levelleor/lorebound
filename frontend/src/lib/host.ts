@@ -5,6 +5,7 @@ import { readConnections, type SaveConnections } from './models';
 import { readNarration, type NarrationRequest, type SaveNarration } from './narration';
 import { readAuthorNotes, type AuthorNotes, type AuthorNotesRequest } from './authorNotes';
 import { readLorebook, readLoreEntry, sameLoreContent, type LorebookRequest, type LoreEntry } from './lorebook';
+import { readCompactionState, type CompactionJob, type StoryCompaction } from './compaction';
 import { announcePromptChange } from './promptChanges';
 
 interface WailsRuntime
@@ -23,6 +24,23 @@ async function call(method: string, ...args: unknown[]): Promise<unknown>
 }
 
 export const host = {
+  readCompactions: async (request: NarrationRequest) => readCompactionState(await call('ReadCompactions', request)),
+  saveCompactionPolicy: async (request: NarrationRequest, idle: boolean) =>
+  {
+    const result = readCompactionState(await call('SaveCompactionPolicy', { ...request, idle }));
+    announcePromptChange(request);
+    return result;
+  },
+  beginCompaction: async (job: CompactionJob) =>
+  {
+    await call('BeginCompaction', job);
+    announcePromptChange(job);
+  },
+  finishCompaction: async (job: CompactionJob, summary: StoryCompaction | null) =>
+  {
+    await call('FinishCompaction', { ...job, summary });
+    announcePromptChange(job);
+  },
   readNarration: async (request: NarrationRequest) => readNarration(await call('ReadNarration', request), request),
   saveNarration: async (request: SaveNarration) =>
   {

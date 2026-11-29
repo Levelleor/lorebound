@@ -79,7 +79,24 @@
           {/if}
           {#if request.retrySkipped}<p>{retryReasons[request.retrySkipped]}</p>{/if}
         {/if}
+        {#each request.omittedHistory ?? [] as range}
+          <p>Omitted accepted prose · characters {number.format(range.start + 1)}–{number.format(range.end)}.</p>
+        {/each}
         {#each request.messages as message}
+          <p class="usage-heading">{message.role === 'system' ? 'System message' : 'User message'}</p>
+          <pre>{message.content}</pre>
+        {/each}
+      </details>
+    {/each}
+    {#each diagnostics.compaction ?? [] as attempt}
+      <details class="request-details">
+        <summary>Story compaction · Level {attempt.level}</summary>
+        <p>{number.format(attempt.sourceCharacters)} source characters · Target {number.format(attempt.targetCharacters)}{attempt.savedCharacters === null ? '' : ` · Saved ${number.format(attempt.savedCharacters)}`}</p>
+        {#if attempt.error}<p>{attempt.error}</p>{/if}
+        {#if attempt.usage}
+          <p>Provider reported {attempt.usage.prompt ?? 'unknown'} input and {attempt.usage.completion ?? 'unknown'} output tokens.</p>
+        {/if}
+        {#each attempt.messages as message}
           <p class="usage-heading">{message.role === 'system' ? 'System message' : 'User message'}</p>
           <pre>{message.content}</pre>
         {/each}
@@ -91,6 +108,11 @@
         <dt>Input tokens</dt><dd>{diagnostics.usage.prompt ?? 'Not reported'}</dd>
         <dt>Output tokens</dt><dd>{diagnostics.usage.completion ?? 'Not reported'}</dd>
         <dt>Total tokens</dt><dd>{diagnostics.usage.total ?? 'Not reported'}</dd>
+        {#if diagnostics.usage.cached !== undefined}<dt>Cached input</dt><dd>{diagnostics.usage.cached}</dd>{/if}
+        {#if diagnostics.usage.uncached !== undefined}<dt>Uncached input</dt><dd>{diagnostics.usage.uncached}</dd>{/if}
+        {#if diagnostics.usage.reasoning !== undefined}<dt>Reasoning tokens</dt><dd>{diagnostics.usage.reasoning}</dd>{/if}
+        {#if diagnostics.usage.cost !== undefined}<dt>Reported cost</dt><dd>{diagnostics.usage.cost}</dd>{/if}
+        {#if diagnostics.usage.cacheWrites !== undefined}<dt>Cache writes</dt><dd>{diagnostics.usage.cacheWrites}</dd>{/if}
       </dl>
     {:else}
       <p>No valid usage reported for this attempt.</p>

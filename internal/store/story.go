@@ -435,6 +435,15 @@ func (s *Store) commit(ctx context.Context, req CommitRequest, failBeforeReceipt
 			return CommitResult{}, err
 		}
 	}
+	if req.Kind == "undo_story_turn" || req.Kind == "edit_generated_passage" || req.Kind == "edit_authored_passage" {
+		var updated Snapshot
+		if err = readHistory(ctx, tx, req.AdventureID, &updated); err != nil {
+			return CommitResult{}, err
+		}
+		if err = retainCompactions(ctx, tx, req.AdventureID, "", updated.Turns); err != nil {
+			return CommitResult{}, err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM drafts WHERE adventure_id=? AND target LIKE 'passage:%' AND NOT EXISTS (SELECT 1 FROM passages WHERE passages.adventure_id=drafts.adventure_id AND 'passage:' || passages.id=drafts.target)`, req.AdventureID); err != nil {
 		return CommitResult{}, err
 	}
