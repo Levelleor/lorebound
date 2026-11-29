@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { host } from './host';
+  import { defaultCompaction, flashCompaction, type CompactionSettings } from './compaction';
   import { schemaVersion } from './library';
   import { modelServers } from './modelServers';
   import { discoverModels, endpointUrl, maxModelContextTokens, modelError, readProfile, testConnection, type Connections, type ModelProfile } from './models';
@@ -21,6 +22,16 @@
   let contextLimits: ContextLimits | undefined;
   let contextWindowTokens: number | undefined;
   let replyReserveTokens: number | undefined;
+  let compaction: CompactionSettings = { ...defaultCompaction };
+  let retained = 20;
+  let merged = 50;
+
+  function applyCompactionPreset(preset: CompactionSettings)
+  {
+    compaction = { ...preset };
+    retained = Math.round(preset.retained * 100);
+    merged = Math.round(preset.merged * 100);
+  }
   let contextSaving = false;
   let contextWrite: { limits: ContextLimits | undefined } | null = null;
   let busy = false;
@@ -64,6 +75,7 @@
     contextWindowTokens = profile?.contextWindowTokens;
     replyReserveTokens = profile?.replyReserveTokens;
     contextWrite = null;
+    applyCompactionPreset(profile?.compaction ?? defaultCompaction);
   }
 
   function clearContextBudget()
@@ -116,8 +128,13 @@
     if (!settings || busy || probing) return;
     try
     {
+      const values = { ...compaction, retained: retained / 100, merged: merged / 100 };
+      const saved = settings.profiles.find(profile => profile.id === editingId)?.compaction;
+      const persistCompaction = saved || Object.keys(defaultCompaction).some(key =>
+        values[key as keyof CompactionSettings] !== defaultCompaction[key as keyof CompactionSettings]);
       const profile = readProfile({ id: editingId || crypto.randomUUID(), name: name.trim(), kind,
         baseUrl: endpointUrl(baseUrl.trim()), model: model.trim(), timeoutMs: timeoutSeconds * 1000,
+        ...(persistCompaction ? { compaction: values } : {}),
         ...(contextLimits ? { contextLimits } : {}),
         ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
         ...(replyReserveTokens === undefined ? {} : { replyReserveTokens }) });
@@ -360,6 +377,31 @@
           </div>
         </div>
         <p class="supporting">Enter the limit configured on your server and any reply space to reserve when preparing the prompt. Save and use the profile to apply these values.</p>
+        <details class="compaction-settings">
+          <summary>Story compaction</summary>
+          <div class="context-limits">
+            <label>Protected recent history (characters)
+              <input type="number" min="0" max={maxContextCharacters} bind:value={compaction.protected} required />
+            </label>
+            <label>Raw chunk size (characters)
+              <input type="number" min="1" max={maxContextCharacters} bind:value={compaction.chunk} required />
+            </label>
+            <label>Raw summary target (% retained)
+              <input type="number" min="1" max="99" bind:value={retained} required />
+            </label>
+            <label>Merge threshold (characters)
+              <input type="number" min="1" max={maxContextCharacters} bind:value={compaction.merge} required />
+            </label>
+            <label>Merged summary target (% retained)
+              <input type="number" min="1" max="99" bind:value={merged} required />
+            </label>
+          </div>
+          <div class="probe-row">
+            <button type="button" onclick={() => applyCompactionPreset(defaultCompaction)}>General preset</button>
+            <button type="button" onclick={() => applyCompactionPreset(flashCompaction)}>DeepSeek V4.1 Flash preset</button>
+          </div>
+          <p class="supporting">DeepSeek Flash reference · 1,048,576 total tokens. Direct off-peak rates per million tokens are $0.003 cached input, $0.15 uncached input, and $0.60 output. Peak rates are double. The selected endpoint determines actual capacity and rates.</p>
+        </details>
       </fieldset>
       <div class="dialog-actions"><button type="button" disabled={busy} onclick={() => dialog.close()}>Cancel</button><button class="primary" disabled={busy || probing} type="submit">Save and use profile</button></div>
       {#if settings.profiles.some(profile => profile.id === editingId)}<button class="quiet delete-profile" type="button" disabled={busy || probing} onclick={deleteProfile}>Delete profile</button>{/if}
@@ -383,6 +425,8 @@
   .probe-row { flex-wrap: wrap; margin-top: 12px; }
   .test-result { overflow-wrap: anywhere; }
   .context-settings { margin: 20px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 4px; min-width: 0; }
+  .compaction-settings { margin-top: 14px; }
+  .compaction-settings .probe-row { margin-top: 12px; }
   .context-settings > label { margin-top: 0; }
   .context-limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
   .context-limits input { width: 100%; }

@@ -18,15 +18,16 @@ import (
 var ErrSettingsChanged = errors.New("model_settings_changed")
 
 type ModelProfile struct {
-	ID                  string         `json:"id"`
-	Name                string         `json:"name"`
-	Kind                string         `json:"kind"`
-	BaseURL             string         `json:"baseUrl"`
-	Model               string         `json:"model"`
-	TimeoutMS           int            `json:"timeoutMs"`
-	ContextLimits       *ContextLimits `json:"contextLimits,omitempty"`
-	ContextWindowTokens *int           `json:"contextWindowTokens,omitempty"`
-	ReplyReserveTokens  *int           `json:"replyReserveTokens,omitempty"`
+	Compaction          *CompactionSettings `json:"compaction,omitempty"`
+	ID                  string              `json:"id"`
+	Name                string              `json:"name"`
+	Kind                string              `json:"kind"`
+	BaseURL             string              `json:"baseUrl"`
+	Model               string              `json:"model"`
+	TimeoutMS           int                 `json:"timeoutMs"`
+	ContextLimits       *ContextLimits      `json:"contextLimits,omitempty"`
+	ContextWindowTokens *int                `json:"contextWindowTokens,omitempty"`
+	ReplyReserveTokens  *int                `json:"replyReserveTokens,omitempty"`
 }
 
 type ContextLimits struct {
@@ -157,16 +158,16 @@ func readConnections(ctx context.Context, tx *sql.Tx, req ConnectionsRequest) (C
 		return result, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,name,kind,base_url,model,timeout_ms,context_limits,
- context_window_tokens,reply_reserve_tokens FROM model_profiles ORDER BY id`)
+ context_window_tokens,reply_reserve_tokens,compaction FROM model_profiles ORDER BY id`)
 	if err != nil {
 		return result, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var profile ModelProfile
-		var limits sql.NullString
+		var limits, compaction sql.NullString
 		if err := rows.Scan(&profile.ID, &profile.Name, &profile.Kind, &profile.BaseURL, &profile.Model, &profile.TimeoutMS, &limits,
-			&profile.ContextWindowTokens, &profile.ReplyReserveTokens); err != nil {
+			&profile.ContextWindowTokens, &profile.ReplyReserveTokens, &compaction); err != nil {
 			return result, err
 		}
 		if limits.Valid {
@@ -175,6 +176,16 @@ func readConnections(ctx context.Context, tx *sql.Tx, req ConnectionsRequest) (C
 				return result, err
 			}
 			profile.ContextLimits = &value
+		}
+		if compaction.Valid {
+			var value CompactionSettings
+			if err := json.Unmarshal([]byte(compaction.String), &value); err != nil {
+				return result, err
+			}
+			if !value.valid() {
+				return result, ErrInvalidRequest
+			}
+			profile.Compaction = &value
 		}
 		result.Profiles = append(result.Profiles, profile)
 	}
@@ -208,6 +219,7 @@ func validProfile(profile ModelProfile) bool {
 	}
 	if !identifier.MatchString(profile.ID) || (profile.Kind != "llamacpp" && profile.Kind != "custom" && profile.Kind != "ollama" && profile.Kind != "lmstudio" && profile.Kind != "vllm") ||
 		(profile.ContextLimits != nil && !profile.ContextLimits.valid()) ||
+		(profile.Compaction != nil && !profile.Compaction.valid()) ||
 		!utf8.ValidString(profile.Name) || strings.TrimSpace(profile.Name) == "" || utf8.RuneCountInString(profile.Name) > 80 ||
 		!utf8.ValidString(profile.Model) || strings.TrimSpace(profile.Model) == "" || utf8.RuneCountInString(profile.Model) > 200 ||
 		profile.TimeoutMS < 1000 || profile.TimeoutMS > 300000 || len(profile.BaseURL) > 2048 ||
@@ -264,7 +276,7 @@ func (s *Store) SaveConnections(ctx context.Context, req SaveConnectionsRequest)
 		return current, err
 	}
 	for _, profile := range profiles {
-		var limits any
+		var limits, compaction any
 		if profile.ContextLimits != nil {
 			data, err := json.Marshal(profile.ContextLimits)
 			if err != nil {
@@ -272,10 +284,17 @@ func (s *Store) SaveConnections(ctx context.Context, req SaveConnectionsRequest)
 			}
 			limits = string(data)
 		}
+		if profile.Compaction != nil {
+			data, err := json.Marshal(profile.Compaction)
+			if err != nil {
+				return current, err
+			}
+			compaction = string(data)
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO model_profiles
- (id,name,kind,base_url,model,timeout_ms,context_limits,context_window_tokens,reply_reserve_tokens) VALUES(?,?,?,?,?,?,?,?,?)`,
+ (id,name,kind,base_url,model,timeout_ms,context_limits,context_window_tokens,reply_reserve_tokens,compaction) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			profile.ID, profile.Name, profile.Kind, profile.BaseURL, profile.Model, profile.TimeoutMS, limits,
-			profile.ContextWindowTokens, profile.ReplyReserveTokens); err != nil {
+			profile.ContextWindowTokens, profile.ReplyReserveTokens, compaction); err != nil {
 			return current, err
 		}
 	}

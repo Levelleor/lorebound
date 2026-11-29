@@ -16,7 +16,7 @@ const revertLorebookActivation = `ALTER TABLE lore_entries DROP COLUMN activatio
 func TestLorebookActivationUpgradePreservesSavedSelectionAndOrder(t *testing.T) {
 	s, path, library := createStory(t)
 	target := ReadRequest{SchemaVersion, library.Epoch, "story"}
-	if _, err := s.db.Exec(revertLorebookActivation + `
+	if _, err := s.db.Exec(revertCompaction + revertLorebookActivation + `
  INSERT INTO lore_entries (adventure_id,id,revision,kind,title,description,included)
  VALUES ('story','bell',3,'object','Bell','First entry.',1), ('story','arch',2,'place','Arch','Second entry.',0);
  PRAGMA user_version=12;`); err != nil {
@@ -49,7 +49,7 @@ func TestLorebookUpgradePersistenceAndConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(dropContextBudgetColumns + `ALTER TABLE model_profiles DROP COLUMN context_limits; DROP TABLE lore_entries; PRAGMA user_version=9`); err != nil {
+	if _, err := s.db.Exec(revertCompaction + dropContextBudgetColumns + `ALTER TABLE model_profiles DROP COLUMN context_limits; DROP TABLE lore_entries; PRAGMA user_version=9`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

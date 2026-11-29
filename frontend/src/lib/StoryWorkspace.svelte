@@ -20,6 +20,7 @@
   export let sourceLabel = 'Simulated generation · No AI connected';
   export let canStream = false;
   let streamOutput = false;
+  export let onAccepted: (snapshot: Snapshot) => void = () => {};
   export let onUpdate: (value: {
     snapshot: Snapshot; status: string; locked: boolean; modelLocked: boolean; draft: string | null; projection: Projection
   }) => void;
@@ -287,6 +288,14 @@
     await saveFork();
   }
 
+  async function acceptTurn()
+  {
+    const id = state?.candidate?.id;
+    await coordinator.accept();
+    if (id && state?.phase === 'idle' && state.snapshot.turns.at(-1)?.id === id)
+      onAccepted(state.snapshot);
+  }
+
   async function generate()
   {
     if (narrationOpen) return;
@@ -472,7 +481,7 @@
           <section class="accepted-turn" data-turn-id={turn.id} aria-label={`Accepted turn ${turn.order}`}>
             <p class="turn-label"><span class="confirmed">✓ Accepted</span> · Turn {turn.order}</p>
             {#each turn.passages as passage (passage.id)}
-              <div class:authored={passage.source === 'authored'} class:editing={state.edit?.passageId === passage.id} class="passage" data-passage-id={passage.id}>
+              <div class:authored={passage.source === 'authored'} class:editing={state.edit?.passageId === passage.id} class="passage" data-passage-id={passage.id} id={`passage-${passage.id}`}>
                 <p class="passage-label">{passage.source === 'authored' ? 'Story · You' : 'Continuation'}</p>
                 {#if state.edit?.passageId === passage.id}
                   <label class="sr-only" for="passage-edit">Edit {passage.source === 'authored' ? 'Story text' : 'continuation'} for turn {turn.order}</label>
@@ -628,7 +637,7 @@
               <p>{state.phase === 'saving' ? 'Saving your accepted turn…' : state.phase === 'uncertain' ? 'Confirm the save before continuing.' : 'Accept both passages into your story?'}</p>
               <div class="pending-actions">
                 {#if state.phase === 'uncertain'}<button class="primary" onclick={() => coordinator.retrySave()}>Recover save</button>
-                {:else}<button class="primary" bind:this={acceptButton} onclick={() => coordinator.accept()} disabled={state.phase === 'saving'}>Accept turn</button>{/if}
+                {:else}<button class="primary" bind:this={acceptButton} onclick={acceptTurn} disabled={state.phase === 'saving'}>Accept turn</button>{/if}
                 <button onclick={retry} disabled={state.phase !== 'ready'}>Retry</button>
                 <button onclick={discard} disabled={state.phase !== 'ready'}>Discard</button>
               </div>

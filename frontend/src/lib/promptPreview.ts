@@ -2,8 +2,9 @@ import type { GenerationInput } from './coordinator.ts';
 import type { LoreEntry } from './lorebook.ts';
 import type { ModelProfile } from './models.ts';
 import type { NarrationStyle } from './narration.ts';
+import type { HistoryPart } from './compaction.ts';
 import { estimatePromptTokens } from './contextLimits.ts';
-import { prepareLocalStoryPrompt, type StoryPromptSection } from './storyPrompt.ts';
+import { omittedHistory, prepareLocalStoryPrompt, type StoryPromptSection } from './storyPrompt.ts';
 
 const labels: Record<StoryPromptSection, string> = {
   systemStyle: 'System & style',
@@ -13,9 +14,9 @@ const labels: Record<StoryPromptSection, string> = {
   playerInput: 'Player input'
 };
 
-export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput, style: NarrationStyle, notes: string, entries: readonly LoreEntry[])
+export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput, style: NarrationStyle, notes: string, entries: readonly LoreEntry[], memory?: readonly HistoryPart[])
 {
-  const { sections, context, lorebook, budget } = prepareLocalStoryPrompt(input, style, notes, entries, profile);
+  const { sections, context, lorebook, budget, historyParts } = prepareLocalStoryPrompt(input, style, notes, entries, profile, memory);
   const rows = (Object.keys(labels) as StoryPromptSection[]).filter(section => sections[section]).map(section => ({
     section,
     label: labels[section],
@@ -24,5 +25,7 @@ export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput
   const total = rows.reduce((sum, row) => sum + row.tokens, 0);
   const { contextWindowTokens: capacity, replyReserveTokens: replyAllowance } = profile;
   const overBy = budget ? Math.max(0, total - budget.inputBudget) : 0;
-  return { rows, total, capacity, replyAllowance, overBy, context, budget, loreActivation: lorebook?.entries ?? [] };
+  const omissions = historyParts ? omittedHistory(historyParts, memory?.at(-1)?.end ?? 0) : [];
+  const summaryIds = historyParts?.flatMap(part => part.summary ? [part.summary.id] : []) ?? [];
+  return { rows, total, capacity, replyAllowance, overBy, context, budget, omissions, summaryIds, loreActivation: lorebook?.entries ?? [] };
 }

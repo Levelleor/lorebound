@@ -8,6 +8,11 @@ export interface TokenUsage
   prompt: number | null;
   completion: number | null;
   total: number | null;
+  cached?: number;
+  uncached?: number;
+  reasoning?: number;
+  cacheWrites?: number;
+  cost?: number;
 }
 
 export interface StoryRequestDetails
@@ -15,7 +20,19 @@ export interface StoryRequestDetails
   messages: readonly StoryPromptMessage[];
   overflow?: ContextOverflowCounts | null;
   historyTrimTarget?: number;
+  omittedHistory?: readonly { start: number; end: number }[];
   retrySkipped?: 'unknown-overage' | 'insufficient-history' | 'partial-response';
+}
+
+export interface CompactionAttemptDetails
+{
+  messages: readonly StoryPromptMessage[];
+  level: number;
+  usage: TokenUsage | null;
+  sourceCharacters: number;
+  targetCharacters: number;
+  savedCharacters: number | null;
+  error: string;
 }
 
 export interface GenerationDetails
@@ -32,6 +49,7 @@ export interface GenerationDetails
   context?: StoryContextReport;
   budget?: StoryTokenBudget;
   requests?: readonly StoryRequestDetails[];
+  compaction?: readonly CompactionAttemptDetails[];
 }
 
 export interface GenerationDiagnostics extends GenerationDetails

@@ -203,3 +203,7 @@ func TestStorageFailureAndCancelledRequest(t *testing.T) {
 		t.Fatalf("recovery: %v", err)
 	}
 }
+
+const revertCompaction = `DROP TABLE IF EXISTS compaction_jobs;
+ DROP TABLE IF EXISTS compaction_policy; DROP TABLE IF EXISTS compactions;
+ ALTER TABLE model_profiles DROP COLUMN compaction;`
