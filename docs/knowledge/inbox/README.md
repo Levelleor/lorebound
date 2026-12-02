@@ -70,3 +70,5 @@ Records are indexed here.
 - [NOTE-0067: STORY-0030 supporting requirement and evidence detail](NOTE-0067-story-0030-supporting-requirement-and-evidence-detail.md)
 
 - [NOTE-0068: Estimated token usage in the Story context inspector](NOTE-0068-estimated-token-usage-in-the-story-context-inspector.md)
+
+- [NOTE-0069: Frontend test suite isolation and directory layout](NOTE-0069-frontend-test-suite-isolation-and-directory-layout.md)

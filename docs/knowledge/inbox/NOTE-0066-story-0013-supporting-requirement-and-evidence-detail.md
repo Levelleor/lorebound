@@ -40,11 +40,11 @@ C-D06 permits zero supported world effects. Thus parent DEV-002 closure is a com
 
 ## Evidence key
 
-- **TS:** [Story coordinator/document tests](../../../frontend/tests/story.test.ts), including the seven DEV-002C regressions; simulated generation/storage unit evidence.
-- **L:** [Blank library contracts](../../../frontend/tests/library.test.ts).
+- **TS:** [Story coordinator tests](../../../frontend/tests/unit/coordinator/), including the DEV-002C regressions in [refresh.test.ts](../../../frontend/tests/unit/coordinator/refresh.test.ts), and [Story document and replay tests](../../../frontend/tests/unit/story.test.ts). The coordinator tests use simulated generation and storage.
+- **L:** [Blank library contracts](../../../frontend/tests/unit/library.test.ts).
 - **G:** Real SQLite [Story tests](../../../internal/store/story_test.go) and [library tests](../../../internal/store/store_test.go).
-- **B:** Existing real-browser [creation/navigation/restart harness](../../../frontend/scripts/check-browser.mjs) and [Story scenarios](../../../frontend/scripts/check-story.mjs).
-- **I:** Expanded real-browser [Story integration scenarios](../../../frontend/scripts/check-story-integration.mjs). Intercepted HTTP failure responses and clock-controlled simulated generation are explicitly fixtures; actual saves/reads use real Wails/Go/SQLite.
+- **B:** Existing real-browser [creation and navigation scenarios](../../../frontend/tests/integration/library/adventures.test.mjs) and [restart fixture](../../../frontend/tests/integration/support/persistence.mjs) and [Story scenarios](../../../frontend/tests/integration/story/proposal.test.mjs).
+- **I:** Expanded real-browser [Story integration scenarios](../../../frontend/tests/integration/story/concurrency.test.mjs). Intercepted HTTP failure responses and clock-controlled simulated generation are explicitly fixtures; actual saves/reads use real Wails/Go/SQLite.
 - **R/H:** [Real host verification](../../../scripts/verify-host.sh), fresh browser and restarted process exact library/snapshot comparisons; host/request restrictions.
 - **V:** [Visual contract](../../decisions/ADR-0122-command-citadel-visual-and-interaction-direction.md), [runtime CSS](../../../frontend/src/lib/appearance.css), real B screenshots/assertions and independent screenshot review. Reduced-motion suppression is source-inspected; full appearance settings remain later.
 

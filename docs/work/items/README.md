@@ -53,3 +53,7 @@ Records are indexed here.
 - [STORY-0045: Automatically summarize older accepted turns in local Story](STORY-0045-automatically-summarize-older-accepted-turns-in-local-story.md)
 
 - [STORY-0046: Recall relevant older passages in local Story](STORY-0046-recall-relevant-older-passages-in-local-story.md)
+
+- [STORY-0047: Refactor frontend verification into independent integration tests](STORY-0047-refactor-frontend-verification-into-independent-integration-test.md)
+
+- [STORY-0048: Organize frontend unit tests by source module](STORY-0048-organize-frontend-unit-tests-by-source-module.md)

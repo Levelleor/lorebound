@@ -96,8 +96,6 @@ expect 'rebound Host' 403 "$actual"
 actual=$(status --http1.1 "$base/wails/events" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' -H 'Origin: http://evil.example')
 expect 'cross-origin WebSocket' 403 "$actual"
 
-LOREBOUND_URL="$base" BROWSER_STATE_PATH="$data_dir/browser-state.json" BROWSER_ARTIFACT_DIR="${LOREBOUND_ARTIFACT_DIR:-$data_dir}" npm --prefix frontend run test:browser
 stop_host
-start_host "$data_dir/host-reopen.log"
-LOREBOUND_URL="$base" BROWSER_STATE_PATH="$data_dir/browser-state.json" BROWSER_ARTIFACT_DIR="${LOREBOUND_ARTIFACT_DIR:-$data_dir}" npm --prefix frontend run test:browser -- --reopen
+npm --prefix frontend run test:integration
 echo 'PASS: real browser/Go/SQLite smoke, host restrictions and restart persistence'

@@ -67,7 +67,7 @@ New stable IDs below extend DEV-004A's existing affected inventory without certi
 | IDEA-0019/R05 | Stop, superseding Retry and navigation/reload/tab closure invalidate all preview and candidate output and abort the browser request/body where possible. Obsolete callbacks cannot overwrite a newer attempt; a completed proposal still needs explicit Accept. No AI preview recovery or remote-computation termination guarantee. | Coordinator sequence/live/stop/dispose; workspace pagehide; `streaming.test.ts` late callbacks and body abort; `check-streaming.mjs` Retry/Stop/navigation/reload/close. |
 | IDEA-0019/R06 | Waiting, streaming, complete proposal, stopped and failed states use truthful labels with active profile/model. Errors contain no raw provider body. Streamed prose renders as text, wraps and leaves keyboard-accessible Stop visible at the four approved widths in Dark/Bright. | Workspace provisional/stream-option; `models.ts` errors; `streaming.test.ts` redaction; `check-streaming.mjs` responsive captures/control assertions. |
 
-Paths resolve under [frontend/src](../../../frontend/src/), [frontend/tests](../../../frontend/tests/) and [frontend/scripts](../../../frontend/scripts/). Existing explicit acceptance, stale/version/epoch/idempotency/recovery and Go atomic commits remain the durable authority. No database/schema/wire change is needed.
+Paths resolve under [frontend/src](../../../frontend/src/), [frontend/tests](../../../frontend/tests/) and [frontend/scripts](../../../frontend/tests/integration/). Existing explicit acceptance, stale/version/epoch/idempotency/recovery and Go atomic commits remain the durable authority. No database/schema/wire change is needed.
 
 ## Verification and review boundary
 

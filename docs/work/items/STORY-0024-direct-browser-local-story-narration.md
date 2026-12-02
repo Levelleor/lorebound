@@ -56,7 +56,7 @@ These new stable rows inventory only affected clauses; none certifies a complete
 | IDEA-0019/R01 | Timeout/Stop/navigation abort browser requests and invalidate obsolete attempts. Retry replaces the old proposal immediately; changing settings cannot retarget an in-flight attempt. No partial result can commit. | `models.ts` abort/time limits and captured profile; `StoryCoordinator` attempt fences; `models.test.ts` late result/profile mutation; `check-models.mjs` Stop/navigation/Escape during discovery. |
 | IDEA-0019/R02 | Display truthful active source/model, waiting/completed/error states and redacted actionable errors. Explicit Simulation remains visibly simulated; local failure never substitutes its prose. | `+page.svelte` source selection; `StoryWorkspace.svelte` labels; `models.ts` redacted errors; `check-models.mjs` local failure/deleted profile/explicit Simulation and Dark/Bright captures. |
 
-Source/test references above resolve under [frontend/src](../../../frontend/src/), [frontend/tests](../../../frontend/tests/), [frontend/scripts](../../../frontend/scripts/), [internal/store](../../../internal/store/) and the root [service](../../../service.go). These are maintained coverage targets; the primary PR/CI records execution and readiness.
+Source/test references above resolve under [frontend/src](../../../frontend/src/), [frontend/tests](../../../frontend/tests/), [frontend/scripts](../../../frontend/tests/integration/), [internal/store](../../../internal/store/) and the root [service](../../../service.go). These are maintained coverage targets; the primary PR/CI records execution and readiness.
 
 ## Security and remaining scope
 
