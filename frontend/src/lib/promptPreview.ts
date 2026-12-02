@@ -1,3 +1,4 @@
+import type { RecallCandidates } from './episodicRecall.ts';
 import type { GenerationInput } from './coordinator.ts';
 import type { LoreEntry } from './lorebook.ts';
 import type { ModelProfile } from './models.ts';
@@ -11,12 +12,13 @@ const labels: Record<StoryPromptSection, string> = {
   authorNotes: 'Author notes',
   lorebook: 'Lorebook',
   history: 'Recent story',
+  recall: 'Episodic recall',
   playerInput: 'Player input'
 };
 
-export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput, style: NarrationStyle, notes: string, entries: readonly LoreEntry[], memory?: readonly HistoryPart[])
+export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput, style: NarrationStyle, notes: string, entries: readonly LoreEntry[], memory?: readonly HistoryPart[], recall?: RecallCandidates)
 {
-  const { sections, context, lorebook, budget, historyParts } = prepareLocalStoryPrompt(input, style, notes, entries, profile, memory);
+  const { sections, context, lorebook, budget, historyParts, recallReport } = prepareLocalStoryPrompt(input, style, notes, entries, profile, memory, recall);
   const rows = (Object.keys(labels) as StoryPromptSection[]).filter(section => sections[section]).map(section => ({
     section,
     label: labels[section],
@@ -27,5 +29,5 @@ export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput
   const overBy = budget ? Math.max(0, total - budget.inputBudget) : 0;
   const omissions = historyParts ? omittedHistory(historyParts, memory?.at(-1)?.end ?? 0) : [];
   const summaryIds = historyParts?.flatMap(part => part.summary ? [part.summary.id] : []) ?? [];
-  return { rows, total, capacity, replyAllowance, overBy, context, budget, omissions, summaryIds, loreActivation: lorebook?.entries ?? [] };
+  return { rows, total, capacity, replyAllowance, overBy, context, budget, omissions, summaryIds, recall: recallReport, loreActivation: lorebook?.entries ?? [] };
 }

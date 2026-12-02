@@ -481,7 +481,7 @@
           <section class="accepted-turn" data-turn-id={turn.id} aria-label={`Accepted turn ${turn.order}`}>
             <p class="turn-label"><span class="confirmed">✓ Accepted</span> · Turn {turn.order}</p>
             {#each turn.passages as passage (passage.id)}
-              <div class:authored={passage.source === 'authored'} class:editing={state.edit?.passageId === passage.id} class="passage" data-passage-id={passage.id} id={`passage-${passage.id}`}>
+              <div class:authored={passage.source === 'authored'} class:editing={state.edit?.passageId === passage.id} class="passage" data-passage-id={passage.id} id={`passage-${passage.id}`} tabindex="-1">
                 <p class="passage-label">{passage.source === 'authored' ? 'Story · You' : 'Continuation'}</p>
                 {#if state.edit?.passageId === passage.id}
                   <label class="sr-only" for="passage-edit">Edit {passage.source === 'authored' ? 'Story text' : 'continuation'} for turn {turn.order}</label>

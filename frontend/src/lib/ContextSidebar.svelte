@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { characterCount, contextSectionLabels } from './contextLimits';
+  import { indexRecall, recallExcerpts, type RecallReport } from './episodicRecall';
   import { host } from './host';
   import { schemaVersion } from './library';
   import LoreActivation from './LoreActivation.svelte';
@@ -12,7 +13,7 @@
   import type { NarrationStyle } from './narration';
   import { watchPromptChanges } from './promptChanges';
   import { previewStoryPrompt } from './promptPreview';
-  import { acceptedPromptHistory, documentToText, plainTextToDocument, type Projection } from './story';
+  import { acceptedPromptHistory, documentToText, plainTextToDocument, type Projection, type Turn } from './story';
 
   export let mobileHidden: boolean;
   export let epoch: string;
@@ -20,6 +21,8 @@
   export let profile: ModelProfile | undefined;
   export let draft: string | null;
   export let projection: Projection | null;
+  export let turns: readonly Turn[];
+  export let onShowPassage: (passageId: string) => void;
   export let onRefreshModels: () => Promise<void>;
   export let compactionRunning = false;
   export let compactionAttempt: CompactionAttemptDetails | null = null;
@@ -43,6 +46,15 @@
   let readFailed = false;
   let compactions: CompactionState | null = null;
   let savingPolicy = false;
+  let recallSetting: Awaited<ReturnType<typeof host.readStoryRecall>> | null = null;
+  let recallSequence = 0;
+  let savingRecall = false;
+  let recallError = '';
+  const recallOmissions: Record<RecallReport['omitted'][number]['reason'], string> = {
+    'already-in-prompt': 'The quote is already in the prompt.',
+    budget: 'The quote does not fit the history or prompt budget.',
+    'excerpt-limit': 'Two quotes are already included.'
+  };
   let futureRequests = 100;
   let cachedRate = flashOffPeak.cached;
   let uncachedRate = flashOffPeak.uncached;
@@ -101,18 +113,55 @@
 
   $: hasLocalProfile = Boolean(profile);
   $: if (mounted && tab === 'context') void loadCompactions(epoch, adventureId, projection?.version);
+  $: if (mounted && tab === 'context') void loadRecall(epoch, adventureId, projection?.version);
   $: if (mounted && tab === 'context') void readCapacity(profile);
   $: effectiveProfile = profile && { ...profile, contextWindowTokens: capacity ? capacity.window : profile.contextWindowTokens };
-  $: memory = effectiveProfile && projection && compactions?.version === projection.version
-    ? buildStoryMemory(projection.passages, compactions.summaries, compactionSettings(effectiveProfile)) : null;
+  $: memory = tab === 'context' && effectiveProfile && projection && (compactions?.version === projection.version || recallSetting?.enabled)
+    ? buildStoryMemory(projection.passages, compactions?.version === projection.version ? compactions.summaries : [], compactionSettings(effectiveProfile)) : null;
   $: settings = profile && compactionSettings(profile);
   $: if (mounted && tab === 'context' && hasLocalProfile) void loadGuidance(epoch, adventureId);
   $: history = tab === 'context' && projection?.epoch === epoch && projection.adventureId === adventureId && !projection.blocked
     ? acceptedPromptHistory(projection) : null;
   $: playerText = tab === 'context' ? draftText(draft) : null;
+  $: recallIndex = tab === 'context' && recallSetting?.enabled && effectiveProfile?.contextWindowTokens !== undefined
+    && recallSetting.version === projection?.version ? indexRecall(turns) : null;
+  $: recall = recallSetting?.enabled && recallSetting.version === projection?.version && memory && playerText !== null
+    ? { protectedStart: memory.protectedStart, excerpts: recallIndex ? recallExcerpts(recallIndex, playerText) : [] } : undefined;
   $: preview = effectiveProfile && guidance && history && playerText !== null
     ? previewStoryPrompt(effectiveProfile, { input: playerText, history }, guidance.style, guidance.notes, guidance.entries,
-      memory && (compactions?.summaries.length || effectiveProfile.contextWindowTokens !== undefined) ? memory.parts : undefined) : null;
+      memory && (compactions?.summaries.length || effectiveProfile.contextWindowTokens !== undefined || recall) ? memory.parts : undefined, recall) : null;
+
+  async function loadRecall(targetEpoch: string, targetId: string, _version?: number)
+  {
+    const sequence = ++recallSequence;
+    try
+    {
+      const value = await host.readStoryRecall({ schemaVersion, epoch: targetEpoch, adventureId: targetId });
+      if (sequence === recallSequence && !savingRecall)
+      {
+        recallSetting = value;
+        recallError = '';
+      }
+    }
+    catch
+    {
+      if (sequence === recallSequence && !savingRecall) recallError = 'Episodic recall settings could not be read.';
+    }
+  }
+
+  async function saveRecall(enabled: boolean)
+  {
+    savingRecall = true;
+    recallError = '';
+    try { recallSetting = await host.saveStoryRecall({ schemaVersion, epoch, adventureId }, enabled); }
+    catch { recallError = 'Episodic recall could not be saved. Try again.'; }
+    finally
+    {
+      ++recallSequence;
+      savingRecall = false;
+    }
+    if (!recallError) void loadRecall(epoch, adventureId, projection?.version);
+  }
 
   async function loadCompactions(targetEpoch: string, targetId: string, version?: number)
   {
@@ -215,6 +264,7 @@
       {
         if (profile) void loadGuidance(epoch, adventureId);
         void loadCompactions(epoch, adventureId, projection?.version);
+        if (remote) void loadRecall(epoch, adventureId, projection?.version);
       }
     });
     const refresh = () =>
@@ -222,11 +272,13 @@
       if (tab !== 'context') return;
       void onRefreshModels();
       if (profile) void loadGuidance(epoch, adventureId);
+      void loadRecall(epoch, adventureId, projection?.version);
     };
     window.addEventListener('focus', refresh);
     return () =>
     {
       ++sequence;
+      ++recallSequence;
       capacityProbe?.abort();
       unwatch();
       window.removeEventListener('focus', refresh);
@@ -311,7 +363,41 @@
         <h3>Lorebook activation</h3>
         <LoreActivation entries={preview.loreActivation} />
       {/if}
+      {#if preview.recall}
+        {@const result = preview.recall}
+        <section class="recall-panel" aria-label="Planned episodic recall">
+          <h3>Episodic recall preview</h3>
+          {#if result.unavailable === 'unknown-capacity'}
+            <p class="supporting">Set a model context limit to include quotes.</p>
+          {:else if result.unavailable === 'blocked'}
+            <p class="supporting">Resolve the prompt character limit to include quotes.</p>
+          {:else if !result.excerpts.length && !result.omitted.length}
+            <p class="supporting">{playerText?.trim() ? 'No matching accepted passage.' : 'Enter Story input to look for matching passages.'}</p>
+          {/if}
+          {#each result.excerpts as excerpt (excerpt.passageId)}
+            <blockquote>{excerpt.text}</blockquote>
+            <a href={`#passage-${excerpt.passageId}`} onclick={event => { event.preventDefault(); onShowPassage(excerpt.passageId); }}>Source passage · Turn {excerpt.turnOrder}</a>
+          {/each}
+          {#if result.omitted.length}
+            <ul class="prompt-omissions">
+              {#each result.omitted as item (item.passageId)}
+                <li>Turn {item.turnOrder} · {recallOmissions[item.reason]}</li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      {/if}
     {/if}
+    <div class="recall-panel">
+      <h3>Story settings</h3>
+      <label><input type="checkbox" disabled={savingRecall || !recallSetting || projection?.blocked}
+        checked={recallSetting?.enabled ?? false} onchange={event => saveRecall(event.currentTarget.checked)} /> Episodic recall</label>
+      <p class="supporting">Look for matching quotes in earlier accepted Story passages.</p>
+      {#if recallError}
+        <p role="status">{recallError}</p>
+        {#if !recallSetting}<button class="quiet" type="button" onclick={() => loadRecall(epoch, adventureId, projection?.version)}>Retry settings</button>{/if}
+      {/if}
+    </div>
     {#if compactions}
       <div class="compaction-panel">
         <h3>Story compaction</h3>
@@ -402,6 +488,10 @@
 
 <style>
   .compaction-panel { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
+  .recall-panel { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; overflow-wrap: anywhere; }
+  .recall-panel blockquote { margin: 8px 0 4px; white-space: pre-wrap; }
+  .recall-panel a { color: var(--primary); }
+  [data-section="recall"] { background: var(--primary); }
   .compaction-panel select { width: 100%; margin: 6px 0; }
   .compaction-record { margin-top: 8px; overflow-wrap: anywhere; }
   .compaction-record input { width: 100%; }

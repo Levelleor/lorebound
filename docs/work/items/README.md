@@ -51,3 +51,5 @@ Records are indexed here.
 - [STORY-0044: Activate Lorebook entries from keywords in local Story](STORY-0044-activate-lorebook-entries-from-keywords-in-local-story.md)
 
 - [STORY-0045: Automatically summarize older accepted turns in local Story](STORY-0045-automatically-summarize-older-accepted-turns-in-local-story.md)
+
+- [STORY-0046: Recall relevant older passages in local Story](STORY-0046-recall-relevant-older-passages-in-local-story.md)

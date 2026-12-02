@@ -19,7 +19,7 @@ import (
 
 // Transport and storage versions are separate from the unchanged Turn-0 schema.
 const SchemaVersion = 4
-const databaseVersion = 14
+const databaseVersion = 15
 const baselineVersion = 1
 const applicationID = 0x4c4f5245
 
@@ -196,6 +196,12 @@ func (s *Store) initialize() error {
 		if err = addCompactions(tx); err != nil {
 			return err
 		}
+		version = 14
+	}
+	if version == 14 && app == applicationID {
+		if err = addStoryRecall(tx); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	if err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables); err != nil {
@@ -247,6 +253,9 @@ func (s *Store) initialize() error {
 		return err
 	}
 	if err = addCompactions(tx); err != nil {
+		return err
+	}
+	if err = addStoryRecall(tx); err != nil {
 		return err
 	}
 	return tx.Commit()

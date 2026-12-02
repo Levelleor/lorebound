@@ -6,6 +6,7 @@ import { readNarration, type NarrationRequest, type SaveNarration } from './narr
 import { readAuthorNotes, type AuthorNotes, type AuthorNotesRequest } from './authorNotes';
 import { readLorebook, readLoreEntry, sameLoreContent, type LorebookRequest, type LoreEntry } from './lorebook';
 import { readCompactionState, type CompactionJob, type StoryCompaction } from './compaction';
+import { readStoryRecall } from './episodicRecall';
 import { announcePromptChange } from './promptChanges';
 
 interface WailsRuntime
@@ -24,6 +25,13 @@ async function call(method: string, ...args: unknown[]): Promise<unknown>
 }
 
 export const host = {
+  readStoryRecall: async (request: NarrationRequest) => readStoryRecall(await call('ReadStoryRecall', request)),
+  saveStoryRecall: async (request: NarrationRequest, enabled: boolean) =>
+  {
+    const result = readStoryRecall(await call('SaveStoryRecall', { ...request, enabled }));
+    announcePromptChange(request);
+    return result;
+  },
   readCompactions: async (request: NarrationRequest) => readCompactionState(await call('ReadCompactions', request)),
   saveCompactionPolicy: async (request: NarrationRequest, idle: boolean) =>
   {

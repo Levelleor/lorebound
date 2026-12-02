@@ -4,8 +4,9 @@ import type { GenerationInput } from './coordinator.ts';
 import { loreContext, type LoreEntry } from './lorebook.ts';
 import { authorNotesGuidance } from './authorNotes.ts';
 import { narrationInstructions, type NarrationStyle } from './narration.ts';
+import type { RecallCandidates, RecallExcerpt, RecallReport } from './episodicRecall.ts';
 
-export type StoryPromptSection = 'systemStyle' | ContextSection;
+export type StoryPromptSection = 'systemStyle' | 'recall' | ContextSection;
 export type StoryPromptMessage = { role: 'system' | 'user'; content: string };
 
 export interface StoryTokenBudget
@@ -38,15 +39,19 @@ const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
 export function trimHistoryToTokens(history: string, limit: number): string
 {
   if (!history) return '';
-  const bytes = encoder.encode(history);
   const maxBytes = limit * bytesPerEstimatedToken;
-  if (bytes.length <= maxBytes) return history;
+  if (promptByteCount(history) <= maxBytes) return history;
+  const prose = trimTextToBytes(history.slice(historyHeading.length), maxBytes - historyHeading.length);
+  return prose ? historyHeading + prose : '';
+}
 
-  // The heading is ASCII. Keep a suffix of the prose starting at a UTF-8 character boundary.
-  if (maxBytes <= historyHeading.length) return '';
-  let start = bytes.length - maxBytes + historyHeading.length;
+function trimTextToBytes(text: string, maxBytes: number): string
+{
+  if (maxBytes <= 0) return '';
+  const bytes = encoder.encode(text);
+  let start = Math.max(0, bytes.length - maxBytes);
   while ((bytes[start] & 0xc0) === 0x80) start++;
-  return start < bytes.length ? historyHeading + decoder.decode(bytes.subarray(start)) : '';
+  return decoder.decode(bytes.subarray(start));
 }
 
 function prepareHistory(passages: readonly string[], limit?: number): { text: string; trimmed: boolean }
@@ -103,8 +108,7 @@ export function fitHistoryParts(parts: readonly HistoryPart[], characterLimit?: 
     const byteBudget = bytes - separator;
     if (budget < 1 || byteBudget < 1) break;
     let text = Array.from(part.text).slice(-budget).join('');
-    if (promptByteCount(text) > byteBudget)
-      text = trimHistoryToTokens(historyHeading + text, Math.floor((byteBudget + headingBytes) / bytesPerEstimatedToken)).slice(historyHeading.length);
+    if (promptByteCount(text) > byteBudget) text = trimTextToBytes(text, byteBudget);
     if (text) selected.push({ ...part, text, start: part.end - characterCount(text) });
     break;
   }
@@ -129,7 +133,50 @@ export function omittedHistory(parts: readonly HistoryPart[], total: number): { 
   return omitted;
 }
 
-export function prepareStoryPrompt(input: GenerationInput, narration: string, notes: string, entries?: readonly LoreEntry[], limits?: ContextLimits, inputBudget?: number, memory?: readonly HistoryPart[])
+function fitRecall(candidates: RecallCandidates, history: ReturnType<typeof fitHistoryParts>, tokens: number, characters?: number)
+{
+  const excerpts: RecallExcerpt[] = [];
+  const omitted: RecallReport['omitted'][number][] = [];
+  const protectedHistory = fitHistoryParts(history.parts.filter(part => part.start >= candidates.protectedStart)).text;
+  const characterLimit = characters ?? Infinity;
+  let selected = history;
+  let text = '';
+  for (const candidate of candidates.excerpts)
+  {
+    const { text: quote, ...source } = candidate;
+    if (selected.text.includes(quote) || excerpts.some(excerpt => excerpt.text.includes(quote)))
+    {
+      omitted.push({ ...source, reason: 'already-in-prompt' });
+      continue;
+    }
+    if (excerpts.length === 2)
+    {
+      omitted.push({ ...source, reason: 'excerpt-limit' });
+      continue;
+    }
+    const proposed = (text || promptSeparator + 'Earlier story excerpts:') + promptSeparator + quote;
+    const cost = estimatePromptTokens(proposed);
+    const room = tokens - cost;
+    const characterRoom = characterLimit - characterCount(proposed);
+    if (cost > 512 || room < estimatePromptTokens(protectedHistory) || characterRoom < characterCount(protectedHistory))
+    {
+      omitted.push({ ...source, reason: 'budget' });
+      continue;
+    }
+    selected = fitHistoryParts(history.parts, characterRoom, room);
+    excerpts.push(candidate);
+    text = proposed;
+  }
+  return { text, history: selected, excerpts, omitted };
+}
+
+export function storyHistoryMessage(history: string, recall: string): StoryPromptMessage[]
+{
+  return history || recall ? [{ role: 'user', content: history + recall }] : [];
+}
+
+export function prepareStoryPrompt(input: GenerationInput, narration: string, notes: string, entries?: readonly LoreEntry[], limits?: ContextLimits,
+  inputBudget?: number, memory?: readonly HistoryPart[], recall?: RecallCandidates)
 {
   const capped = memory ? fitHistoryParts(memory, limits?.history) : undefined;
   const history = capped ?? prepareHistory(input.history, limits?.history);
@@ -139,40 +186,61 @@ export function prepareStoryPrompt(input: GenerationInput, narration: string, no
   const requiredTokens = inputBudget === undefined ? 0
     : estimatePromptTokens(systemStyle) + estimatePromptTokens(authorNotes) + estimatePromptTokens(playerInput);
   const optionalBudget = inputBudget === undefined ? undefined : Math.max(0, inputBudget - requiredTokens);
-  const selected = capped ? fitHistoryParts(capped.parts, undefined, optionalBudget) : undefined;
-  const recentStory = selected?.text ?? (optionalBudget === undefined ? history.text : trimHistoryToTokens(history.text, optionalBudget));
-  const historyTokens = optionalBudget === undefined ? 0 : estimatePromptTokens(recentStory);
-  const loreBudget = optionalBudget === undefined ? undefined : optionalBudget - historyTokens;
+  let selected = capped ? fitHistoryParts(capped.parts, undefined, optionalBudget) : undefined;
+  let recentStory = selected?.text ?? (optionalBudget === undefined ? history.text : trimHistoryToTokens(history.text, optionalBudget));
+  const loreBudget = optionalBudget === undefined ? undefined : optionalBudget - estimatePromptTokens(recentStory);
   const lorebook = entries === undefined ? undefined : loreContext(entries, limits?.lorebook, loreBudget, playerInput, input.history.at(-1));
   const lore = lorebook?.text ? promptSeparator + lorebook.text : '';
-  const sections: Record<StoryPromptSection, string> = { systemStyle, authorNotes, lorebook: lore, history: recentStory, playerInput };
-  const messages: StoryPromptMessage[] = [{ role: 'system', content: systemStyle + authorNotes + lore }];
-  if (recentStory) messages.push({ role: 'user', content: recentStory });
-  messages.push({ role: 'user', content: playerInput });
+  const notesCount = limits ? characterCount(authorNotes) : 0;
+  const inputCount = limits ? characterCount(playerInput) : 0;
+  const blocked = !limits ? null : notesCount > limits.authorNotes ? 'authorNotes'
+    : inputCount > limits.playerInput ? 'playerInput' : null;
+
+  let recallText = '';
+  let recallReport: RecallReport | undefined;
+  if (recall)
+  {
+    const unavailable = blocked ? 'blocked' : optionalBudget === undefined ? 'unknown-capacity' : undefined;
+    recallReport = { excerpts: [], omitted: [], ...(unavailable ? { unavailable } : {}) };
+    if (!unavailable && selected && optionalBudget !== undefined)
+    {
+      const fitted = fitRecall(recall, selected, optionalBudget - estimatePromptTokens(lore), limits?.history);
+      recallText = fitted.text;
+      selected = fitted.history;
+      recentStory = selected.text;
+      recallReport = { excerpts: fitted.excerpts, omitted: fitted.omitted };
+    }
+  }
+  const sections: Record<StoryPromptSection, string> = { systemStyle, authorNotes, lorebook: lore, history: recentStory, recall: recallText, playerInput };
+  const messages: StoryPromptMessage[] = [
+    { role: 'system', content: systemStyle + authorNotes + lore },
+    ...storyHistoryMessage(recentStory, recallText),
+    { role: 'user', content: playerInput }
+  ];
 
   const budget: StoryTokenBudget | undefined = inputBudget === undefined ? undefined : {
     inputBudget,
-    estimatedInput: requiredTokens + historyTokens + estimatePromptTokens(lore),
+    estimatedInput: requiredTokens + estimatePromptTokens(recentStory) + estimatePromptTokens(recallText) + estimatePromptTokens(lore),
     historyTrimmed: recentStory !== history.text
   };
-  if (!limits) return { messages, sections, lorebook, budget, historyParts: selected?.parts };
+  const result = { messages, sections, lorebook, budget, recallReport, historyParts: selected?.parts };
+  if (!limits) return { ...result, context: undefined };
   const counts = {
-    authorNotes: characterCount(sections.authorNotes),
-    history: characterCount(sections.history),
+    authorNotes: notesCount,
+    history: characterCount(recentStory) + characterCount(recallText),
     lorebook: characterCount(sections.lorebook),
-    playerInput: characterCount(sections.playerInput)
+    playerInput: inputCount
   };
-  const blocked = counts.authorNotes > limits.authorNotes ? 'authorNotes'
-    : counts.playerInput > limits.playerInput ? 'playerInput' : null;
   const context: StoryContextReport = { limits, counts, historyTrimmed: history.trimmed, blocked };
-  return { messages, sections, lorebook, context, budget, historyParts: selected?.parts };
+  return { ...result, context };
 }
 
-export function prepareLocalStoryPrompt(input: GenerationInput, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[], settings?: StoryPromptSettings, memory?: readonly HistoryPart[])
+export function prepareLocalStoryPrompt(input: GenerationInput, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[],
+  settings?: StoryPromptSettings, memory?: readonly HistoryPart[], recall?: RecallCandidates)
 {
   const narration = style ? narrationInstructions(style) : '';
   const notes = authorNotes === undefined ? '' : authorNotesGuidance(authorNotes);
   const { contextLimits, contextWindowTokens, replyReserveTokens = 0 } = settings ?? {};
   const inputBudget = contextWindowTokens === undefined ? undefined : contextWindowTokens - replyReserveTokens;
-  return { ...prepareStoryPrompt(input, narration, notes, loreEntries, contextLimits, inputBudget, memory), narration };
+  return { ...prepareStoryPrompt(input, narration, notes, loreEntries, contextLimits, inputBudget, memory, recall), narration };
 }

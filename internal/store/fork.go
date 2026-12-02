@@ -159,7 +159,7 @@ func (s *Store) fork(ctx context.Context, req ForkRequest, failBeforeReceipt boo
  SELECT ?,id,1,kind,title,description,activation,triggers FROM lore_entries WHERE adventure_id=? ORDER BY rowid`, req.AdventureID, req.SourceAdventureID); err != nil {
 		return ForkResult{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO compaction_policy SELECT ?,idle,revision FROM compaction_policy WHERE adventure_id=?`, req.AdventureID, req.SourceAdventureID); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO compaction_policy (adventure_id,idle,revision,recall) SELECT ?,idle,revision,recall FROM compaction_policy WHERE adventure_id=?`, req.AdventureID, req.SourceAdventureID); err != nil {
 		return ForkResult{}, err
 	}
 	if err = retainCompactions(ctx, tx, req.SourceAdventureID, req.AdventureID, source.Turns[:int(boundary)]); err != nil {
