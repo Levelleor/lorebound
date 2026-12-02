@@ -478,13 +478,17 @@
           <div class="empty-story"><span aria-hidden="true">✧</span><p>No passages yet.</p><p class="supporting">A blank beginning, ready for your story.</p></div>
         {/if}
         {#each state.snapshot.turns as turn (turn.id)}
+          {@const actionsDisabled = narrationOpen || forkBusy || state.phase !== 'idle' || state.refreshing}
           <section class="accepted-turn" data-turn-id={turn.id} aria-label={`Accepted turn ${turn.order}`}>
             <p class="turn-label"><span class="confirmed">✓ Accepted</span> · Turn {turn.order}</p>
-            {#each turn.passages as passage (passage.id)}
+            {#each turn.passages as passage, index (passage.id)}
+              {@const lastPassage = index === turn.passages.length - 1}
+              {@const passageName = passage.source === 'authored' ? 'Story text' : 'continuation'}
+              {@const editLabel = `Edit ${passageName} for turn ${turn.order}`}
               <div class:authored={passage.source === 'authored'} class:editing={state.edit?.passageId === passage.id} class="passage" data-passage-id={passage.id} id={`passage-${passage.id}`} tabindex="-1">
                 <p class="passage-label">{passage.source === 'authored' ? 'Story · You' : 'Continuation'}</p>
                 {#if state.edit?.passageId === passage.id}
-                  <label class="sr-only" for="passage-edit">Edit {passage.source === 'authored' ? 'Story text' : 'continuation'} for turn {turn.order}</label>
+                  <label class="sr-only" for="passage-edit">{editLabel}</label>
                   <textarea id="passage-edit" class="passage-editor" bind:this={passageInput} rows="7" value={state.edit.text}
                     readonly={state.phase !== 'editing' || state.edit.draftStatus === 'loading'}
                     onbeforeinput={handleEditBeforeInput} oninput={handleEditInput} onkeydown={handleEditKey}
@@ -508,24 +512,38 @@
                   {#each passage.body.content as paragraph}
                     <p class="prose">{#each paragraph.content as node}{#if node.type === 'text'}{node.text}{:else}<br />{/if}{/each}</p>
                   {/each}
-                  <button class="quiet edit-passage" data-edit-passage={passage.id} aria-label={`Edit ${passage.source === 'authored' ? 'Story text' : 'continuation'} for turn ${turn.order}`}
-                    onclick={() => startEdit(passage.id)} disabled={narrationOpen || forkBusy || state.phase !== 'idle' || state.refreshing || state.draftStatus === 'loading'}>✎ Edit</button>
+                {/if}
+                {#if state.edit?.passageId !== passage.id || lastPassage}
+                  <div class="passage-actions" role="group" aria-label={`Actions after ${passageName} for turn ${turn.order}`}>
+                    {#if state.edit?.passageId !== passage.id}
+                      <button type="button" class="quiet passage-action" data-edit-passage={passage.id} aria-label={editLabel} title={editLabel}
+                        onclick={() => startEdit(passage.id)} disabled={actionsDisabled || state.draftStatus === 'loading'}>
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="m13.5 6.5 4 4M3 21l1-5 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1Z" />
+                        </svg>
+                      </button>
+                    {/if}
+                    {#if lastPassage}
+                      <button type="button" class="quiet passage-action" aria-label={`Fork from turn ${turn.order}`} title={`Fork from turn ${turn.order} in a new tab`}
+                        onclick={() => openFork(turn.id)} disabled={actionsDisabled}>
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                          <circle cx="6" cy="5" r="2.5" /><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="5" r="2.5" />
+                          <path d="M6 7.5v9M18 7.5v1a5 5 0 0 1-5 5H6" />
+                        </svg>
+                      </button>
+                      {#if turn.id === state.snapshot.turns.at(-1)?.id}
+                        <button type="button" class="quiet passage-action" bind:this={undoButton} aria-label={`Undo turn ${turn.order}`} title={`Undo turn ${turn.order}`}
+                          onclick={requestUndo} disabled={actionsDisabled || state.draftStatus === 'loading'}>
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="m9 14-5-5 5-5M4 9h10a5 5 0 0 1 0 10h-3" />
+                          </svg>
+                        </button>
+                      {/if}
+                    {/if}
+                  </div>
                 {/if}
               </div>
             {/each}
-            <div class="turn-actions">
-              <button class="quiet fork-action" aria-label={`Fork from turn ${turn.order}`} title={`Fork from turn ${turn.order} in a new tab`}
-                onclick={() => openFork(turn.id)} disabled={narrationOpen || forkBusy || state.phase !== 'idle' || state.refreshing}>
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="6" cy="5" r="2.5" /><circle cx="6" cy="19" r="2.5" /><circle cx="18" cy="5" r="2.5" />
-                  <path d="M6 7.5v9M18 7.5v1a5 5 0 0 1-5 5H6" />
-                </svg>
-              </button>
-              {#if turn.id === state.snapshot.turns.at(-1)?.id}
-                <button class="quiet undo-turn" bind:this={undoButton} aria-label={`Undo turn ${turn.order}`} onclick={requestUndo}
-                  disabled={narrationOpen || forkBusy || state.phase !== 'idle' || state.refreshing || state.draftStatus === 'loading'}>↶ Undo turn {turn.order}</button>
-              {/if}
-            </div>
             {#if forkTurnId === turn.id && !detachedFork}
               {@render forkFeedback()}
             {/if}
@@ -707,7 +725,6 @@
   .recovery-text { width: 100%; box-sizing: border-box; padding: 8px; background: transparent; color: var(--ink); resize: vertical; }
   .editing { border-left: 2px solid var(--primary); padding-left: 12px; }
   .passage-editor { width: 100%; box-sizing: border-box; padding: 12px 16px; color: var(--ink); background: transparent; font-family: var(--font-prose); font-size: 21px; line-height: 1.625; resize: vertical; min-height: 180px; }
-  .edit-passage { font-size: 12px; margin-top: 8px; }
   .edit-history { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
   .edit-history button { font-size: 12px; }
   .edit-overlay { overflow-y: auto; }
@@ -718,10 +735,9 @@
     .composer-input.edit-pending { min-height: 250px; }
   }
   .undo-pending { min-height: 200px; }
-  .undo-turn { font-size: 12px; }
   .story-notice { color: var(--success); font-size: 12px; }
-  .turn-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; min-height: 32px; }
-  .fork-action { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 6px; }
+  .passage-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .passage-action { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 6px; }
   .fork-feedback { margin-top: 8px; }
   .fork-feedback a { color: var(--primary); font-size: 12px; }
 </style>

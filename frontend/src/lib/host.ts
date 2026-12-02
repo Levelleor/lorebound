@@ -29,7 +29,7 @@ export const host = {
   saveStoryRecall: async (request: NarrationRequest, enabled: boolean) =>
   {
     const result = readStoryRecall(await call('SaveStoryRecall', { ...request, enabled }));
-    announcePromptChange(request);
+    announcePromptChange({ ...request, kind: 'recall' });
     return result;
   },
   readCompactions: async (request: NarrationRequest) => readCompactionState(await call('ReadCompactions', request)),

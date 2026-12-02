@@ -41,3 +41,6 @@ All seven configured agentctl verification gates passed on the final implementat
 
 ### N003
 The owner asked to close STORY-0042 and merge its primary pull request on 2026-11-28. The story is complete on merge of the Context sidebar pull request into main.
+
+### N004
+During review of STORY-0049, the owner asked for one History category that includes both accepted verbatim prose and compacted summaries. STORY-0049 supersedes the separate Memory summaries row described in this story. Detailed summary text and source links remain in Story compaction.

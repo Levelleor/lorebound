@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { authorNotesGuidance } from '../../src/lib/authorNotes.ts';
-import type { ContextLimits } from '../../src/lib/contextLimits.ts';
+import type { HistoryPart } from '../../src/lib/compaction.ts';
+import { estimatePromptTokens, type ContextLimits } from '../../src/lib/contextLimits.ts';
 import { loreContext, type LoreEntry } from '../../src/lib/lorebook.ts';
 import { generateLocal, type ModelProfile } from '../../src/lib/models.ts';
 import { previewStoryPrompt } from '../../src/lib/promptPreview.ts';
@@ -65,4 +66,31 @@ test('An estimated overflow of required text warns and sends the required text i
     return Response.json({ choices: [{ message: { role: 'assistant', content: 'The end.' }, finish_reason: 'stop' }] });
   };
   await generateLocal(selected, input, new AbortController().signal, mock, undefined, undefined, style, notes, [entry]);
+});
+
+test('The History row counts selected summaries and verbatim prose together', () =>
+{
+  const style: NarrationStyle = { perspective: '', tense: '', genre: '', tone: '', pacing: '', length: '', instructions: '' };
+  const input = { input: 'Go.', history: ['The old fires burned.', 'Ash'] };
+  const summary = { id: 'memory', level: 1, text: '✨', sources: [], children: [] };
+  const summaryPart = { text: 'Story summary:\n' + summary.text, start: 0, end: 21, summary };
+  const memory: HistoryPart[] = [summaryPart, { text: 'Ash', start: 21, end: 24 }];
+  const selected = { ...profile, contextWindowTokens: 1000 };
+  const preview = previewStoryPrompt(selected, input, style, '', [], memory);
+  const estimatedHistory = estimatePromptTokens('Accepted story so far:\n\nStory summary:\n✨\n\nAsh');
+  const historyRow = { section: 'history', label: 'History', tokens: estimatedHistory };
+  assert.deepEqual(preview.rows.map(row => row.section), ['systemStyle', 'history', 'playerInput']);
+  assert.deepEqual(preview.rows[1], historyRow);
+  assert.equal(preview.total, preview.budget?.estimatedInput);
+  assert.deepEqual(preview.summaryIds, [summary.id]);
+
+  const summaryOnly = previewStoryPrompt(selected, input, style, '', [], [summaryPart]);
+  assert.deepEqual(summaryOnly.rows[1], { ...historyRow, tokens: estimatePromptTokens('Accepted story so far:\n\n' + summaryPart.text) });
+
+  const rawBudget = preview.total - estimatedHistory + 7;
+  const trimmed = previewStoryPrompt({ ...selected, contextWindowTokens: rawBudget }, input, style, '', [], memory);
+  assert.deepEqual(trimmed.rows[1], { ...historyRow, tokens: 7 });
+  assert.deepEqual(trimmed.summaryIds, []);
+  assert.equal(trimmed.budget?.historyTrimmed, true);
+  assert.equal(trimmed.total, rawBudget);
 });

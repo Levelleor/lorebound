@@ -33,6 +33,32 @@ async function exerciseUndo(page, base, artifacts)
   await idle(page, 1);
   await accept(page, 'The original second scene. 🦉');
   await idle(page, 2);
+  const actions = page.getByRole('group', { name: 'Actions after continuation for turn 2', exact: true });
+  const buttons = actions.getByRole('button');
+  assert.deepEqual(await buttons.evaluateAll(nodes => nodes.map(node => ({
+    label: node.getAttribute('aria-label'),
+    tooltip: node.title,
+    text: node.textContent.trim()
+  }))), [
+    { label: 'Edit continuation for turn 2', tooltip: 'Edit continuation for turn 2', text: '' },
+    { label: 'Fork from turn 2', tooltip: 'Fork from turn 2 in a new tab', text: '' },
+    { label: 'Undo turn 2', tooltip: 'Undo turn 2', text: '' }
+  ]);
+  assert.equal(await page.getByRole('group', { name: 'Actions after Story text for turn 2', exact: true }).getByRole('button').count(), 1);
+  assert.equal(await page.getByRole('group', { name: 'Actions after continuation for turn 1', exact: true }).getByRole('button').count(), 2);
+  const viewport = page.viewportSize();
+  for (const [theme, width] of [['dark', 1440], ['bright', 390]])
+  {
+    await page.evaluate(theme => { document.documentElement.dataset.loreboundUi = theme; }, theme);
+    await page.setViewportSize({ width, height: 900 });
+    const bounds = await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()));
+    assert.ok(bounds.every(box => box.y === bounds[0].y && box.width === 32 && box.height === 32 && box.right <= width));
+  }
+  await page.setViewportSize(viewport);
+  await page.evaluate(() => { document.documentElement.dataset.loreboundUi = 'dark'; });
+  await buttons.first().focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await actions.getByRole('button', { name: 'Fork from turn 2', exact: true }).evaluate(node => node.matches(':focus-visible')), true);
   const original = await read();
   assert.equal(await page.getByRole('button', { name: 'Undo input edit' }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Redo input edit' }).count(), 0);

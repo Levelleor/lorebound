@@ -26,7 +26,27 @@ test('Episodic recall retrieves relevant accepted passages for Story', async t =
   const button = name => page.getByRole('button', { name, exact: true });
   const input = page.getByLabel('Story input', { exact: true });
   const toggle = page.getByRole('checkbox', { name: 'Episodic recall', exact: true });
+  const toggleText = page.locator('label').filter({ has: toggle }).getByText('Episodic recall', { exact: true });
   const preview = page.getByRole('region', { name: 'Planned episodic recall' });
+  const recallSegment = page.locator('.prompt-bar [data-section="recall"]');
+  const recallSwatch = page.locator('.prompt-breakdown .swatch[data-section="recall"]');
+  const historySegment = page.locator('.prompt-bar [data-section="history"]');
+  async function checkRecallPresentation()
+  {
+    const [checkbox, label, segment, swatch, history] = await Promise.all([
+      toggle.boundingBox(),
+      toggleText.boundingBox(),
+      recallSegment.evaluate(node => ({ color: getComputedStyle(node).backgroundColor, width: node.getBoundingClientRect().width })),
+      recallSwatch.evaluate(node => getComputedStyle(node).backgroundColor),
+      historySegment.evaluate(node => getComputedStyle(node).backgroundColor)
+    ]);
+    assert.ok(checkbox && label && checkbox.width < 24 && checkbox.x + checkbox.width <= label.x);
+    assert.ok(Math.abs(checkbox.y + checkbox.height / 2 - label.y - label.height / 2) < 3);
+    assert.ok(segment.width > 0);
+    assert.equal(segment.color, swatch);
+    assert.notEqual(segment.color, 'rgba(0, 0, 0, 0)');
+    assert.notEqual(segment.color, history);
+  }
   const origin = 'The innkeeper hid the glass compass beneath the floorboard.';
   const edited = 'The innkeeper hid the glass compass in a drawer.';
   const text = 'I look for the glass compass.';
@@ -70,13 +90,57 @@ test('Episodic recall retrieves relevant accepted passages for Story', async t =
     await page.goto(url);
     await page.getByRole('tab', { name: 'Context', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('.recall-panel input')?.disabled);
+    await page.getByRole('heading', { name: 'Story compaction', exact: true }).waitFor();
     assert.equal(await toggle.isChecked(), false);
-    await toggle.check();
-    await input.fill(text);
-    await preview.getByText(origin, { exact: true }).waitFor();
+    const chart = await page.locator('.prompt-bar').elementHandle();
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const settingsReads = [];
+    const previewMethods = new Set(['ReadConnections', 'ReadNarration', 'ReadAuthorNotes', 'ReadLorebook', 'ReadCompactions', 'ReadStoryRecall']);
+    const { promise: saving, resolve: saveStarted } = Promise.withResolvers();
+    const { promise: finishSave, resolve: releaseSave } = Promise.withResolvers();
+    const pauseRecallSave = async route =>
+    {
+      const method = route.request().postDataJSON()?.args?.methodName?.split('.').at(-1);
+      if (previewMethods.has(method)) settingsReads.push(method);
+      if (method === 'SaveStoryRecall')
+      {
+        saveStarted();
+        await finishSave;
+      }
+      return route.continue();
+    };
+    await page.route('**/wails/runtime', pauseRecallSave);
+    try
+    {
+      const storyRead = page.waitForResponse(response => response.request().postDataJSON()?.args?.methodName === 'main.LibraryService.Read');
+      await refresh();
+      await storyRead;
+      await page.waitForFunction(() => !document.querySelector('#story-input')?.disabled);
+      assert.deepEqual(settingsReads, [], 'Focus on unchanged history does not reload Context settings');
+      assert.equal(await chart.evaluate(node => node.isConnected), true);
+
+      await input.fill(text);
+      await toggleText.click();
+      await saving;
+      assert.equal(await chart.evaluate(node => node.isConnected), true, 'The existing chart remains visible while recall saves');
+      releaseSave();
+      await preview.getByText(origin, { exact: true }).waitFor();
+      assert.equal(await chart.evaluate(node => node.isConnected), true, 'The new recall segment updates the existing chart');
+      assert.ok(settingsReads.every(method => method === 'ReadStoryRecall'), 'A recall save refreshes only recall');
+    }
+    finally
+    {
+      releaseSave();
+      await page.unroute('**/wails/runtime', pauseRecallSave);
+    }
+    assert.equal(await toggle.isChecked(), true);
+    await checkRecallPresentation();
 
     await page.setViewportSize({ width: 390, height: 840 });
     await button('World').click();
+    await page.evaluate(() => { document.documentElement.dataset.loreboundUi = 'bright'; });
+    await checkRecallPresentation();
+    await page.evaluate(() => { delete document.documentElement.dataset.loreboundUi; });
     const source = preview.getByRole('link', { name: 'Source passage · Turn 1' });
     await source.focus();
     await source.press('Enter');
@@ -101,12 +165,17 @@ test('Episodic recall retrieves relevant accepted passages for Story', async t =
 
     const second = await context.newPage();
     await second.goto(url);
+    await second.getByRole('tab', { name: 'Context', exact: true }).click();
+    const otherToggle = second.getByRole('checkbox', { name: 'Episodic recall', exact: true });
+    await otherToggle.uncheck();
+    await preview.waitFor({ state: 'hidden' });
+    await otherToggle.check();
+    await preview.getByText(origin, { exact: true }).waitFor();
     const otherCall = (method, value) => second.evaluate(({ method, value }) =>
       window.wails.Call.ByName(`main.LibraryService.${method}`, value), { method, value });
     await otherCall('Commit', { ...target, kind: 'edit_authored_passage', operationId: 'recall-edit-drawer',
       expectedVersion: 4, turnId: 'recall-turn-0', passageId: 'recall-passage-0', later: 'keep', body: body(edited) });
     await compactSource(5, edited);
-    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await refresh();
     await preview.getByText(edited, { exact: true }).waitFor();
     await attempt.getByText(origin, { exact: true }).waitFor();

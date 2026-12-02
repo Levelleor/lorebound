@@ -66,7 +66,8 @@ test('Accepted history is compacted and retained with its provenance', async t =
     await page.waitForFunction(() => !document.getElementById('compaction-policy')?.disabled);
     assert.equal((await call('ReadCompactions')).idle, true);
     await accept(longInput + ' Another evening passed.', 2);
-    await page.getByText('Level 1 · 2 source passages', { exact: true }).waitFor();
+    const summary = page.getByText('Level 1 · 2 source passages', { exact: true });
+    await summary.waitFor();
     const compactions = await call('ReadCompactions');
     assert.equal(compactions.summaries[0].text, 'The lamps were lit.');
     const sent = calls.find(call => call.compaction).body.messages[1].content;
@@ -75,12 +76,23 @@ test('Accepted history is compacted and retained with its provenance', async t =
     assert.equal(sent.split(continued.trim()).length, 2, 'Newly accepted tail stays protected');
 
     await input.fill('I return to the gate.');
+    const breakdown = page.locator('dl[aria-label="Estimated tokens by section"]');
+    const historyRow = breakdown.locator('div').filter({ has: page.getByText('History', { exact: true }) });
+    await historyRow.waitFor();
+    await summary.click();
+    await page.getByText(/Selected for the next prompt/).waitFor();
+    const source = page.getByRole('link', { name: 'Source passage 1', exact: true });
+    assert.equal(await source.getAttribute('href'), '#passage-' + compactions.summaries[0].sources[0].passageId);
+    const historyTokens = Number(await historyRow.locator('dd').textContent());
+    assert.equal(await breakdown.getByText('Memory summaries', { exact: true }).count(), 0);
+    assert.equal(await page.locator('.prompt-bar [data-section="history"]').count(), 1);
     await button('Generate continuation').click();
     await button('Accept turn').waitFor();
     const narration = calls.at(-1);
     assert.equal(narration.compaction, false);
     assert.ok(narration.body.messages.some(message => message.content.includes('The lamps were lit.')));
     assert.ok(narration.body.messages.some(message => message.content.includes(continued.trim())));
+    assert.equal(historyTokens, Math.ceil(Buffer.byteLength(narration.body.messages[1].content) / 4));
     assert.equal(calls.filter(call => call.compaction).length, 1);
     await page.reload({ waitUntil: 'networkidle' });
     await page.locator('.accepted-turn').nth(1).waitFor();

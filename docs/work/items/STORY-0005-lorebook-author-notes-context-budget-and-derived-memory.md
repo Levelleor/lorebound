@@ -51,3 +51,6 @@ Blocker re-evaluated 2026-11-11: the named DEV-004 provider-context interface is
 
 ### N002
 The owner selected the Context sidebar as the primary surface for the next-prompt token preview, following the supplied Command Citadel screenshot. [STORY-0042](STORY-0042-preview-the-next-story-prompt-in-the-context-sidebar.md) records this bounded follow-up to completed [STORY-0040](STORY-0040-manual-lorebook-entries-and-story-context-selection.md) and [STORY-0041](STORY-0041-character-limits-and-presets-for-story-context.md).
+
+### N003
+Coverage audit: STORY-0039 implements per-adventure author notes and remains implemented. STORY-0040 and STORY-0044 cover typed manual Lorebook entries, explicit inclusion and exclusion, and literal keyword activation. STORY-0041 through STORY-0043 cover character limits, estimated token previews, model context budgeting and measured-overflow recovery. STORY-0045 and STORY-0046 cover local Story compaction and literal recall with source provenance. Chose STORY-0049 to address the STORY-0042 criterion that selected memory summaries appear in the next-prompt breakdown. Broader entity and world-state integration, layered author notes and provider-specific token measurement remain open.

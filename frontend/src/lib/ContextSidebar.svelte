@@ -42,7 +42,6 @@
   let nav: HTMLDivElement;
   let mounted = false;
   let sequence = 0;
-  let reading = false;
   let readFailed = false;
   let compactions: CompactionState | null = null;
   let savingPolicy = false;
@@ -213,7 +212,6 @@
   {
     const attempt = ++sequence;
     const target = { schemaVersion, epoch: targetEpoch, adventureId: targetId };
-    reading = true;
     readFailed = false;
     try
     {
@@ -225,10 +223,6 @@
     catch
     {
       if (attempt === sequence) readFailed = true;
-    }
-    finally
-    {
-      if (attempt === sequence) reading = false;
     }
   }
 
@@ -262,26 +256,20 @@
       if (!change.adventureId && remote) void onRefreshModels();
       if (change.adventureId === adventureId)
       {
-        if (profile) void loadGuidance(epoch, adventureId);
-        void loadCompactions(epoch, adventureId, projection?.version);
+        if (change.kind !== 'recall')
+        {
+          if (profile) void loadGuidance(epoch, adventureId);
+          void loadCompactions(epoch, adventureId, projection?.version);
+        }
         if (remote) void loadRecall(epoch, adventureId, projection?.version);
       }
     });
-    const refresh = () =>
-    {
-      if (tab !== 'context') return;
-      void onRefreshModels();
-      if (profile) void loadGuidance(epoch, adventureId);
-      void loadRecall(epoch, adventureId, projection?.version);
-    };
-    window.addEventListener('focus', refresh);
     return () =>
     {
       ++sequence;
       ++recallSequence;
       capacityProbe?.abort();
       unwatch();
-      window.removeEventListener('focus', refresh);
     };
   });
 </script>
@@ -307,7 +295,7 @@
   <div id="world-panel-context" class="context-body" role="tabpanel" aria-labelledby="world-tab-context" hidden={tab !== 'context'} tabindex="0">
     <div class="prompt-heading">
       <h2 class="eyebrow">Next prompt</h2>
-      {#if preview && !reading && !readFailed}
+      {#if preview}
         <span class="prompt-total" aria-label={`Estimated input ${number.format(preview.total)} tokens${preview.capacity === undefined ? '' : ` of ${number.format(preview.capacity)}`}`}>
           ≈ {number.format(preview.total)}{preview.capacity === undefined ? ' tokens' : ` / ${number.format(preview.capacity)}`}
         </span>
@@ -317,11 +305,11 @@
       <p class="supporting">Select a local profile in Models to preview the next prompt.</p>
     {:else if projection?.blocked}
       <p class="supporting">This adventure is read-only.</p>
-    {:else if reading || draft === null}
-      <p class="supporting" role="status">Preparing preview…</p>
-    {:else if readFailed}
+    {:else if !guidance && readFailed}
       <p class="supporting">The saved prompt settings could not be read.</p>
       <button class="quiet" type="button" onclick={() => loadGuidance(epoch, adventureId)}>Retry preview</button>
+    {:else if !guidance || draft === null}
+      <p class="supporting" role="status">Preparing preview…</p>
     {:else if playerText === null}
       <p class="prompt-warning">Enter a valid Story passage of up to 20,000 characters to preview the prompt.</p>
     {:else if preview}
@@ -339,6 +327,10 @@
           </div>
         {/each}
       </dl>
+      {#if readFailed}
+        <p class="supporting" role="status">Showing the last loaded prompt settings.</p>
+        <button class="quiet" type="button" onclick={() => loadGuidance(epoch, adventureId)}>Retry preview</button>
+      {/if}
       <p class="supporting prompt-reply">{preview.replyAllowance === undefined ? 'Reply allowance unknown.' : `${number.format(preview.replyAllowance)} tokens reserved for the reply in this preview.`}</p>
       {#if preview.budget && preview.overBy > 0}
         <p class="prompt-warning">Required text is estimated at {number.format(preview.total)} tokens, above the input budget of {number.format(preview.budget.inputBudget)}.</p>
@@ -390,8 +382,11 @@
     {/if}
     <div class="recall-panel">
       <h3>Story settings</h3>
-      <label><input type="checkbox" disabled={savingRecall || !recallSetting || projection?.blocked}
-        checked={recallSetting?.enabled ?? false} onchange={event => saveRecall(event.currentTarget.checked)} /> Episodic recall</label>
+      <label class="recall-option">
+        <input type="checkbox" disabled={savingRecall || !recallSetting || projection?.blocked}
+          checked={recallSetting?.enabled ?? false} onchange={event => saveRecall(event.currentTarget.checked)} />
+        <span>Episodic recall</span>
+      </label>
       <p class="supporting">Look for matching quotes in earlier accepted Story passages.</p>
       {#if recallError}
         <p role="status">{recallError}</p>
@@ -491,7 +486,8 @@
   .recall-panel { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; overflow-wrap: anywhere; }
   .recall-panel blockquote { margin: 8px 0 4px; white-space: pre-wrap; }
   .recall-panel a { color: var(--primary); }
-  [data-section="recall"] { background: var(--primary); }
+  .recall-option { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .recall-option input { flex: none; width: 14px; height: 14px; margin: 0; padding: 0; accent-color: var(--primary); }
   .compaction-panel select { width: 100%; margin: 6px 0; }
   .compaction-record { margin-top: 8px; overflow-wrap: anywhere; }
   .compaction-record input { width: 100%; }
@@ -546,6 +542,7 @@
   [data-section='authorNotes'] { --section-color: oklch(0.7 0.1 320); }
   [data-section='lorebook'] { --section-color: oklch(0.76 0.12 70); }
   [data-section='history'] { --section-color: oklch(0.72 0.09 210); }
+  [data-section='recall'] { --section-color: oklch(0.63 0.16 285); }
   [data-section='playerInput'] { --section-color: oklch(0.72 0.12 150); }
 
   .prompt-breakdown { display: grid; gap: 8px; margin: 0; }

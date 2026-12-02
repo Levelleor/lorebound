@@ -11,7 +11,7 @@ const labels: Record<StoryPromptSection, string> = {
   systemStyle: 'System & style',
   authorNotes: 'Author notes',
   lorebook: 'Lorebook',
-  history: 'Recent story',
+  history: 'History',
   recall: 'Episodic recall',
   playerInput: 'Player input'
 };
