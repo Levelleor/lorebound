@@ -1,7 +1,7 @@
 ---
 id: STORY-0048
 type: story
-status: implemented
+status: completed
 created_at: 2026-12-02
 parent: PRD-0001
 depends_on:
@@ -31,3 +31,6 @@ The previous frontend suite ran 171 cases. Module ownership splits the five mixe
 
 ### N002
 All seven configured gates passed with 176 frontend unit cases and 35 browser integration cases. All 43 unit test files also passed when run individually.
+
+### N003
+The owner approved closure on 2026-12-02. The unit suite reorganization shipped in commit acce6b0 through [PR #37](https://github.com/Levelleor/lorebound/pull/37). The local gate and individual-file results are recorded above. [GitHub Verify passed on the merge commit](https://github.com/Levelleor/lorebound/actions/runs/46948310673).

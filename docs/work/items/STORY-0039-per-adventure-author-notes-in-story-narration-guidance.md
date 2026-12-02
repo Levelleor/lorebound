@@ -1,7 +1,7 @@
 ---
 id: STORY-0039
 type: story
-status: implemented
+status: completed
 parent: PRD-0026
 depends_on:
 - STORY-0031
@@ -74,3 +74,6 @@ Follow-up review reproduced three issues against the built app in Firefox and a 
 
 ### N006
 User-directed follow-up replaces notes revisions with one current value per adventure. The latest successful save wins across tabs. Format 9 drops the old revision column while preserving saved notes, and adds the table when upgrading format 7. The shelf saves notes and style independently and style reload retains unsaved notes. Strict Go JSON decoding rejects unpaired surrogates and malformed UTF-8. Go migration and validation tests and the focused Firefox checks passed.
+
+### N007
+The owner approved closure on 2026-12-02. [PR #30](https://github.com/Levelleor/lorebound/pull/30) shipped per-adventure author notes with the independent save controls, cross-tab latest-value behavior, strict Unicode validation and format 9 migration recorded in N006. All seven local gates passed on the final implementation. [GitHub Verify passed on the merge commit](https://github.com/Levelleor/lorebound/actions/runs/46102879569). This closes the per-adventure author-notes slice.
