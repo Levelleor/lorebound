@@ -1,3 +1,4 @@
+import type { RecallExcerpt } from './episodicRecall.ts';
 import type { ModelServer } from './modelServers.ts';
 import type { LoreContext } from './lorebook.ts';
 import type { ContextOverflowCounts } from './modelTransport.ts';
@@ -18,6 +19,7 @@ export interface TokenUsage
 export interface StoryRequestDetails
 {
   messages: readonly StoryPromptMessage[];
+  excerpts?: readonly RecallExcerpt[];
   overflow?: ContextOverflowCounts | null;
   historyTrimTarget?: number;
   omittedHistory?: readonly { start: number; end: number }[];

@@ -82,6 +82,13 @@
         {#each request.omittedHistory ?? [] as range}
           <p>Omitted accepted prose · characters {number.format(range.start + 1)}–{number.format(range.end)}.</p>
         {/each}
+        {#if request.excerpts?.length}
+          <p class="usage-heading">Episodic recall sent</p>
+          {#each request.excerpts as excerpt (excerpt.passageId)}
+            <p>Turn {excerpt.turnOrder} · Passage {excerpt.passageId}</p>
+            <pre>{excerpt.text}</pre>
+          {/each}
+        {/if}
         {#each request.messages as message}
           <p class="usage-heading">{message.role === 'system' ? 'System message' : 'User message'}</p>
           <pre>{message.content}</pre>

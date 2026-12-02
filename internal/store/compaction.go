@@ -155,7 +155,7 @@ func (s *Store) SaveCompactionPolicy(ctx context.Context, req CompactionPolicy) 
 		return state, err
 	}
 	if req.Idle != state.Idle {
-		_, err = tx.ExecContext(ctx, `INSERT INTO compaction_policy VALUES(?,?,1)
+		_, err = tx.ExecContext(ctx, `INSERT INTO compaction_policy (adventure_id,idle,revision) VALUES(?,?,1)
  ON CONFLICT(adventure_id) DO UPDATE SET idle=excluded.idle,revision=revision+1`, req.AdventureID, req.Idle)
 		if err != nil {
 			return state, err

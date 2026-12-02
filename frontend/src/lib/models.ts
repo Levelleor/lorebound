@@ -9,9 +9,10 @@ import type { DiagnosticsObserver, GenerationDetails, StoryRequestDetails, Token
 import type { NarrationStyle } from './narration.ts';
 import { readAuthorNotesText } from './authorNotes.ts';
 import type { LoreEntry } from './lorebook.ts';
+import type { RecallCandidates } from './episodicRecall.ts';
 import { contextSectionLabels, characterCount, estimatePromptTokens, isContextLimits, type ContextLimits } from './contextLimits.ts';
 import { validCompaction, type CompactionPlan, type CompactionSettings, type HistoryPart } from './compaction.ts';
-import { fitHistoryParts, omittedHistory, prepareLocalStoryPrompt, trimHistoryToTokens } from './storyPrompt.ts';
+import { fitHistoryParts, omittedHistory, storyHistoryMessage, prepareLocalStoryPrompt, trimHistoryToTokens } from './storyPrompt.ts';
 
 export interface ModelProfile
 {
@@ -252,10 +253,12 @@ export async function testConnection(profile: ModelEndpoint & Pick<ModelProfile,
 }
 
 export async function generateLocal(profile: ModelProfile, input: GenerationInput, signal: AbortSignal, fetcher: typeof fetch = fetch, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[], memory?: readonly HistoryPart[],
-  recoverMemory?: (window: number, budget: number) => Promise<readonly HistoryPart[] | undefined>): Promise<string>
+  recoverMemory?: (window: number, budget: number) => Promise<readonly HistoryPart[] | undefined>,
+  recall?: { candidates: RecallCandidates; beforeDispatch: () => Promise<void> }): Promise<string>
 {
   const selected = structuredClone(readProfile(profile));
-  const { messages, sections, lorebook, context, budget, narration, historyParts } = prepareLocalStoryPrompt(input, style, authorNotes, loreEntries, selected, memory);
+  const { messages, sections, lorebook, context, budget, narration, historyParts, recallReport } =
+    prepareLocalStoryPrompt(input, style, authorNotes, loreEntries, selected, memory, recall?.candidates);
   const details: GenerationDetails = {
     profileName: selected.name,
     server: selected.kind,
@@ -278,7 +281,8 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
   }
   const requests: StoryRequestDetails[] = [];
   const totalHistory = memory?.at(-1)?.end ?? 0;
-  let request: StoryRequestDetails = { messages, ...(historyParts ? { omittedHistory: omittedHistory(historyParts, totalHistory) } : {}) };
+  const excerpts = recallReport?.excerpts;
+  let request: StoryRequestDetails = { messages, ...(excerpts?.length ? { excerpts } : {}), ...(historyParts ? { omittedHistory: omittedHistory(historyParts, totalHistory) } : {}) };
   let receivedProse = false;
   const progress = onProgress && ((text: string) =>
   {
@@ -288,6 +292,8 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
 
   for (;;)
   {
+    if (recall) await recall.beforeDispatch();
+    signal.throwIfAborted();
     const dispatch: typeof fetch = (url, options) =>
     {
       const response = fetcher(url, options);
@@ -325,12 +331,15 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
           {
             const recovered = await recoverMemory?.(counts.contextWindow, inputBudget);
             signal.throwIfAborted();
-            const recoveredHistory = recovered && fitHistoryParts(recovered, selected.contextLimits?.history, remaining + historyTrimTarget);
+            const characterRoom = selected.contextLimits && selected.contextLimits.history - characterCount(sections.recall);
+            const recoveredHistory = recovered && fitHistoryParts(recovered, characterRoom, remaining + historyTrimTarget);
             const fitted = recoveredHistory && estimatePromptTokens(recoveredHistory.text) <= remaining
+              && !excerpts?.some(excerpt => recoveredHistory.text.includes(excerpt.text))
               ? recoveredHistory : historyParts ? fitHistoryParts(historyParts, undefined, remaining) : undefined;
             const history = fitted?.text ?? trimHistoryToTokens(sections.history, remaining);
             next = {
-              messages: [messages[0], ...(history ? [{ role: 'user' as const, content: history }] : []), messages.at(-1)!],
+              messages: [messages[0], ...storyHistoryMessage(history, sections.recall), messages.at(-1)!],
+              ...(excerpts?.length ? { excerpts } : {}),
               historyTrimTarget,
               ...(fitted ? { omittedHistory: omittedHistory(fitted.parts, totalHistory || recovered?.at(-1)?.end || 0) } : {})
             };

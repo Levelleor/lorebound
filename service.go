@@ -64,6 +64,14 @@ func (s *LibraryService) SaveLoreEntry(req store.SaveLoreEntryRequest) (store.Lo
 	return s.store.SaveLoreEntry(context.Background(), req)
 }
 
+func (s *LibraryService) ReadStoryRecall(req store.ReadRequest) (store.StoryRecall, error) {
+	return s.store.ReadStoryRecall(context.Background(), req)
+}
+
+func (s *LibraryService) SaveStoryRecall(req store.SaveStoryRecallRequest) (store.StoryRecall, error) {
+	return s.store.SaveStoryRecall(context.Background(), req)
+}
+
 func (s *LibraryService) ReadCompactions(req store.ReadRequest) (store.CompactionState, error) {
 	return s.store.ReadCompactions(context.Background(), req)
 }

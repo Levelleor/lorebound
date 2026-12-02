@@ -6,6 +6,7 @@
   import StoryWorkspace from '../lib/StoryWorkspace.svelte';
   import ConnectionSettings from '../lib/ConnectionSettings.svelte';
   import ContextSidebar from '../lib/ContextSidebar.svelte';
+  import { indexRecall, recallExcerpts } from '../lib/episodicRecall';
   import { ModelError, generateLocal, type Connections } from '../lib/models';
   import { simulatedGeneration, type GenerationInput } from '../lib/coordinator';
   import { compactionKey, foregroundCompaction, loadStoryMemory, proactiveCompaction, runCompaction, storyMemory, type LoadedMemory } from '../lib/storyMemory';
@@ -216,7 +217,22 @@
     signal.throwIfAborted();
     if (idleDone) await idleDone;
     signal.throwIfAborted();
-    const loaded = await loadStoryMemory(snapshot, profile, settings.revision, signal);
+    const [loaded, recallSetting] = await Promise.all([
+      loadStoryMemory(snapshot, profile, settings.revision, signal),
+      host.readStoryRecall(target).catch(() =>
+      {
+        signal.throwIfAborted();
+        throw new ModelError('Episodic recall settings could not be read. Your input is retained.');
+      })
+    ]);
+    signal.throwIfAborted();
+    const verifyRecall = (setting: typeof recallSetting) =>
+    {
+      signal.throwIfAborted();
+      if (!sameStory(snapshot) || setting.version !== snapshot.adventure.version || !setting.enabled)
+        throw new ModelError('The story or its recall setting changed. Generate again with the current story. Your input is retained.');
+    };
+    if (recallSetting.enabled) verifyRecall(recallSetting);
     const guidance = { style: narration.style, notes: notes.notes, lore: lorebook.entries };
     const attempts: CompactionAttemptDetails[] = [];
     let attempted = false;
@@ -233,7 +249,22 @@
     };
     const plan = foregroundCompaction(loaded, request, guidance);
     if (plan) await compactForNarration(plan);
-    const memory = () => loaded.state && (loaded.state.summaries.length || attempted) ? storyMemory(loaded).parts : undefined;
+    const memory = loaded.state?.summaries.length || attempted || recallSetting.enabled ? storyMemory(loaded) : null;
+    const recall = recallSetting.enabled ? {
+      candidates: {
+        excerpts: loaded.profile.contextWindowTokens === undefined ? [] : recallExcerpts(indexRecall(snapshot.turns), request.input),
+        protectedStart: memory!.protectedStart
+      },
+      beforeDispatch: async () =>
+      {
+        const latest = await host.readStoryRecall(target).catch(() =>
+        {
+          signal.throwIfAborted();
+          throw new ModelError('The story could not be checked before sending recall. Your input is retained.');
+        });
+        verifyRecall(latest);
+      }
+    } : undefined;
     const observe: DiagnosticsObserver = detail =>
     {
       const messages = detail.requests?.at(-1)?.messages;
@@ -248,7 +279,7 @@
       onDiagnostics?.(attempts.length ? { ...detail, compaction: [...attempts] } : detail);
     };
     return generateLocal(loaded.profile, request, signal, fetch, onProgress, observe, narration.style, notes.notes, lorebook.entries,
-      memory(), async (window, budget) =>
+      memory?.parts, async (window, budget) =>
       {
         if (attempted) return;
         loaded.profile = { ...loaded.profile, contextWindowTokens: Math.min(loaded.profile.contextWindowTokens ?? window, window) };
@@ -256,9 +287,9 @@
         if (recovery)
         {
           await compactForNarration(recovery);
-          return memory();
+          return storyMemory(loaded).parts;
         }
-      });
+      }, recall);
   }
 
   function modelsSaved(value: Connections)
@@ -276,6 +307,15 @@
     if (value.includes('title_too_long') || value.includes('invalid_request')) return 'Use an adventure title of 160 characters or fewer.';
     if (value.includes('unsupported_library')) return 'This library could not be read by this version of Lorebound.';
     return 'Lorebound could not reach or save to your library. Check that Lorebound is running, then retry.';
+  }
+
+  async function showPassage(passageId: string)
+  {
+    mobileView = 'story';
+    await tick();
+    const passage = document.getElementById(`passage-${passageId}`);
+    passage?.focus({ preventScroll: true });
+    passage?.scrollIntoView({ block: 'center' });
   }
 
   async function focusHeading() { await tick(); document.querySelector<HTMLHeadingElement>('h1')?.focus(); }
@@ -391,7 +431,8 @@
     {/key}
     {#key current.epoch + ':' + current.adventure.id}
       <ContextSidebar mobileHidden={mobileView !== 'world'} epoch={current.epoch} adventureId={current.adventure.id}
-        profile={activeProfile} draft={promptDraft} projection={promptProjection} onRefreshModels={refreshPreviewModels}
+        profile={connections?.mode === 'local' ? activeProfile : undefined} draft={promptDraft} projection={promptProjection}
+        turns={current.turns} onShowPassage={showPassage} onRefreshModels={refreshPreviewModels}
         {compactionRunning} {compactionAttempt} onRetryCompaction={() => current && scheduleCompaction(current, true)} onPolicyChanged={idle => { if (!idle) stopIdle(); }} />
     {/key}
   </div>
