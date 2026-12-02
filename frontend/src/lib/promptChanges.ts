@@ -2,6 +2,7 @@ interface PromptChange
 {
   epoch: string;
   adventureId?: string;
+  kind?: 'recall';
 }
 
 const eventName = 'lorebound-prompt-change';

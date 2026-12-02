@@ -153,10 +153,36 @@ test('Context budgets shape proposal prompts, previews and measured overflow ret
   const plainSystemEstimate = await promptRow('System & style').locator('dd').textContent();
   await button('Narration style').click();
   await page.getByLabel('Perspective').selectOption('first');
-  await button('Save narration settings').click();
-  await page.waitForFunction(previous =>
-    Array.from(document.querySelectorAll('.prompt-breakdown > div')).some(row =>
-      row.querySelector('dt')?.textContent === 'System & style' && row.querySelector('dd')?.textContent !== previous), plainSystemEstimate);
+  const chart = await panel.locator('.prompt-bar').elementHandle();
+  const { promise: readingGuidance, resolve: startGuidanceRead } = Promise.withResolvers();
+  const { promise: finishGuidanceRead, resolve: releaseGuidance } = Promise.withResolvers();
+  const pauseGuidance = async route =>
+  {
+    if (route.request().postDataJSON()?.args?.methodName === 'main.LibraryService.ReadNarration')
+    {
+      startGuidanceRead();
+      await finishGuidanceRead;
+    }
+    return route.continue();
+  };
+  await page.route('**/wails/runtime', pauseGuidance);
+  try
+  {
+    await button('Save narration settings').click();
+    await readingGuidance;
+    assert.equal(await chart.evaluate(node => node.isConnected), true);
+    assert.equal(await promptRow('System & style').locator('dd').textContent(), plainSystemEstimate);
+    releaseGuidance();
+    await page.waitForFunction(previous =>
+      Array.from(document.querySelectorAll('.prompt-breakdown > div')).some(row =>
+        row.querySelector('dt')?.textContent === 'System & style' && row.querySelector('dd')?.textContent !== previous), plainSystemEstimate);
+    assert.equal(await chart.evaluate(node => node.isConnected), true);
+  }
+  finally
+  {
+    releaseGuidance();
+    await page.unroute('**/wails/runtime', pauseGuidance);
+  }
   await button('Narration style').click();
   await page.locator('.author-notes summary').click();
   await page.getByLabel('Author notes', { exact: true }).fill('Keep the brass key visible.');
@@ -171,7 +197,7 @@ test('Context budgets shape proposal prompts, previews and measured overflow ret
   assert.equal(requests[2].messages[1].content, 'Accepted story so far:\n\nwing open.');
   assert.match(requests[2].messages[0].content, /🗝 Key/);
   await inspector.getByText(/Older accepted history was trimmed/).waitFor();
-  assert.equal(await promptRow('Recent story').locator('dd').textContent(), String(estimate(requests[2].messages[1].content)));
+  assert.equal(await promptRow('History').locator('dd').textContent(), String(estimate(requests[2].messages[1].content)));
   setOverflow(true);
   await button('Retry').click();
   await page.getByRole('alert').getByText(/exceeds the model’s context capacity/).waitFor();
@@ -198,7 +224,7 @@ test('Context budgets shape proposal prompts, previews and measured overflow ret
   await proposal.waitFor();
   assert.doesNotMatch(requests[4].messages[0].content, /Observatory|🗝 Key/);
   assert.equal(requests[4].messages[1].content, 'Accepted story so far:\n\npen.');
-  assert.equal(await promptRow('Recent story').locator('dd').textContent(), String(estimate(requests[4].messages[1].content)));
+  assert.equal(await promptRow('History').locator('dd').textContent(), String(estimate(requests[4].messages[1].content)));
 
   const retrySettings = await page.context().newPage();
   await retrySettings.goto(page.url());

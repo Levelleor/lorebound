@@ -65,7 +65,12 @@ async function exerciseFork(page, base, artifacts, sourceId)
         assert.equal(await selectedIcon.evaluate(el => el.matches(':focus-visible')), true);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.equal(await selectedIcon.locator('svg').getAttribute('width'), '16');
-        assert.equal(await selectedIcon.evaluate(el => el.getBoundingClientRect().top >= Array.from(el.closest('.accepted-turn').querySelectorAll('.passage')).at(-1).getBoundingClientRect().bottom), true);
+        assert.equal(await selectedIcon.evaluate(el =>
+        {
+          const lastPassage = Array.from(el.closest('.accepted-turn').querySelectorAll('.passage')).at(-1);
+          const lastParagraph = Array.from(lastPassage.querySelectorAll('.prose')).at(-1);
+          return el.closest('.passage') === lastPassage && el.getBoundingClientRect().top >= lastParagraph.getBoundingClientRect().bottom;
+        }), true);
         await selectedIcon.evaluate(el => el.closest('.accepted-turn').scrollIntoView({ block: 'start' }));
         await page.screenshot({ path: path.join(artifacts, `turn-fork-${theme}-${width}.png`), fullPage: true, timeout: 10000 });
       }

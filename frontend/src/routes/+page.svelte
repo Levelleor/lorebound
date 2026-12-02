@@ -34,7 +34,7 @@
   let modelSequence = 0;
   let pendingModelRead: AbortSignal | null = null;
   let promptDraft: string | null = null;
-  let promptProjection: Projection | null = null;
+  let promptStory: { projection: Projection; turns: Snapshot['turns'] } | null = null;
   let idleWork: AbortController | null = null;
   let idleDone: Promise<void> | null = null;
   let compactionRunning = false;
@@ -426,13 +426,17 @@
           storyLocked = update.locked;
           modelLocked = update.modelLocked;
           promptDraft = update.draft;
-          if (promptProjection !== update.projection) promptProjection = update.projection;
+          const previous = promptStory?.projection;
+          const next = update.projection;
+          if (!previous || previous.epoch !== next.epoch || previous.adventureId !== next.adventureId
+            || previous.version !== next.version || previous.blocked !== next.blocked)
+            promptStory = { projection: next, turns: update.snapshot.turns };
         }} />
     {/key}
     {#key current.epoch + ':' + current.adventure.id}
       <ContextSidebar mobileHidden={mobileView !== 'world'} epoch={current.epoch} adventureId={current.adventure.id}
-        profile={connections?.mode === 'local' ? activeProfile : undefined} draft={promptDraft} projection={promptProjection}
-        turns={current.turns} onShowPassage={showPassage} onRefreshModels={refreshPreviewModels}
+        profile={connections?.mode === 'local' ? activeProfile : undefined} draft={promptDraft} projection={promptStory?.projection ?? null}
+        turns={promptStory?.turns ?? []} onShowPassage={showPassage} onRefreshModels={refreshPreviewModels}
         {compactionRunning} {compactionAttempt} onRetryCompaction={() => current && scheduleCompaction(current, true)} onPolicyChanged={idle => { if (!idle) stopIdle(); }} />
     {/key}
   </div>

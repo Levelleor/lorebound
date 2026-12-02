@@ -188,6 +188,9 @@ async function exerciseEdit(page, base, artifacts, source = 'generated')
   assert.deepEqual((await read()).turns, truncated.turns);
   if (source === 'authored')
   {
+    const actions = page.getByRole('group', { name: 'Actions after Story text for turn 1', exact: true });
+    assert.deepEqual(await actions.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))),
+      ['Edit Story text for turn 1', 'Fork from turn 1', 'Undo turn 1']);
     await input.fill('A new player turn after the authored-only boundary.');
     await page.getByRole('button', { name: 'Generate continuation', exact: true }).click();
     await page.getByRole('button', { name: 'Accept turn', exact: true }).click();
