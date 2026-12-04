@@ -19,7 +19,7 @@ import (
 
 // Transport and storage versions are separate from the unchanged Turn-0 schema.
 const SchemaVersion = 4
-const databaseVersion = 15
+const databaseVersion = 16
 const baselineVersion = 1
 const applicationID = 0x4c4f5245
 
@@ -202,6 +202,12 @@ func (s *Store) initialize() error {
 		if err = addStoryRecall(tx); err != nil {
 			return err
 		}
+		version = 15
+	}
+	if version == 15 && app == applicationID {
+		if err = addGlobalAuthorNotes(tx); err != nil {
+			return err
+		}
 		return tx.Commit()
 	}
 	if err = tx.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables); err != nil {
@@ -258,6 +264,9 @@ func (s *Store) initialize() error {
 	if err = addStoryRecall(tx); err != nil {
 		return err
 	}
+	if err = addGlobalAuthorNotes(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -265,10 +274,24 @@ func validateAdventureTarget(tx *sql.Tx, req ReadRequest) error {
 	if !identifier.MatchString(req.AdventureID) {
 		return ErrInvalidRequest
 	}
-	return connectionsEpoch(tx, ConnectionsRequest{req.SchemaVersion, req.Epoch})
+	return validateLibraryTarget(tx, req.SchemaVersion, req.Epoch)
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+func validateLibraryTarget(tx *sql.Tx, schemaVersion int, targetEpoch string) error {
+	if schemaVersion != SchemaVersion || targetEpoch == "" {
+		return ErrInvalidRequest
+	}
+	current, err := epoch(tx)
+	if err != nil {
+		return err
+	}
+	if current != targetEpoch {
+		return ErrWrongEpoch
+	}
+	return nil
+}
 
 func epoch(tx *sql.Tx) (string, error) {
 	var value string

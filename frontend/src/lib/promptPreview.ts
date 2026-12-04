@@ -1,4 +1,5 @@
 import type { RecallCandidates } from './episodicRecall.ts';
+import type { StoryAuthorNotes } from './authorNotes.ts';
 import type { GenerationInput } from './coordinator.ts';
 import type { LoreEntry } from './lorebook.ts';
 import type { ModelProfile } from './models.ts';
@@ -16,7 +17,7 @@ const labels: Record<StoryPromptSection, string> = {
   playerInput: 'Player input'
 };
 
-export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput, style: NarrationStyle, notes: string, entries: readonly LoreEntry[], memory?: readonly HistoryPart[], recall?: RecallCandidates)
+export function previewStoryPrompt(profile: ModelProfile, input: GenerationInput, style: NarrationStyle, notes: StoryAuthorNotes, entries: readonly LoreEntry[], memory?: readonly HistoryPart[], recall?: RecallCandidates)
 {
   const { sections, context, lorebook, budget, historyParts, recallReport } = prepareLocalStoryPrompt(input, style, notes, entries, profile, memory, recall);
   const rows = (Object.keys(labels) as StoryPromptSection[]).filter(section => sections[section]).map(section => ({

@@ -256,7 +256,7 @@ func TestUndoWireShapeAndV3UpgradePreserveExistingData(t *testing.T) {
 	if _, err := s.SaveDraft(ctx, SaveDraftRequest{DraftRequest: DraftRequest{SchemaVersion, library.Epoch, "story", "composer_story"}, Text: "Retain this draft"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(revertCompaction + `DROP TABLE lore_entries; DROP TABLE author_notes; DROP TABLE narration_settings; DROP TABLE model_settings; DROP TABLE model_profiles; PRAGMA user_version=3`); err != nil {
+	if _, err := s.db.Exec(revertGlobalAuthorNotes + revertCompaction + `DROP TABLE lore_entries; DROP TABLE author_notes; DROP TABLE narration_settings; DROP TABLE model_settings; DROP TABLE model_profiles; PRAGMA user_version=3`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

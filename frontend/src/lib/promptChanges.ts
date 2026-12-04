@@ -2,7 +2,7 @@ interface PromptChange
 {
   epoch: string;
   adventureId?: string;
-  kind?: 'recall';
+  kind?: 'recall' | 'global-author-notes';
 }
 
 const eventName = 'lorebound-prompt-change';

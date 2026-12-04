@@ -65,3 +65,5 @@ Records are indexed here.
 - [STORY-0051: Combine accepted passage actions into one icon row](STORY-0051-combine-accepted-passage-actions-into-one-icon-row.md)
 
 - [STORY-0052: Keep the Context preview steady during refreshes](STORY-0052-keep-the-context-preview-steady-during-refreshes.md)
+
+- [STORY-0053: Use global author notes in local Story narration](STORY-0053-use-global-author-notes-in-local-story-narration.md)

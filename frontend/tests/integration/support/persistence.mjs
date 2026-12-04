@@ -32,12 +32,13 @@ export async function captureLibrary(page, base)
   assert.equal(library.schemaVersion, 4);
   const { schemaVersion, epoch } = library;
   const connections = await callLibrary(page, 'ReadConnections', { schemaVersion, epoch });
+  const globalNotes = await callLibrary(page, 'ReadGlobalAuthorNotes', { schemaVersion, epoch });
   const adventures = new Map();
   for (const { id } of library.adventures)
   {
     adventures.set(id, await readAdventure(page, library, id));
   }
-  return { library, connections, adventures };
+  return { library, connections, globalNotes, adventures };
 }
 
 export async function expectLibraryReopened(page, base, expected)
@@ -48,6 +49,8 @@ export async function expectLibraryReopened(page, base, expected)
   const { schemaVersion, epoch } = library;
   assert.deepEqual(await callLibrary(page, 'ReadConnections', { schemaVersion, epoch }), expected.connections,
     'Saved connections survive restart');
+  assert.deepEqual(await callLibrary(page, 'ReadGlobalAuthorNotes', { schemaVersion, epoch }), expected.globalNotes,
+    'Global author notes survive restart');
 
   for (const { id, title } of library.adventures)
   {

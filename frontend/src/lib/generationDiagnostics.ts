@@ -1,4 +1,5 @@
 import type { RecallExcerpt } from './episodicRecall.ts';
+import type { StoryAuthorNotes } from './authorNotes.ts';
 import type { ModelServer } from './modelServers.ts';
 import type { LoreContext } from './lorebook.ts';
 import type { ContextOverflowCounts } from './modelTransport.ts';
@@ -46,7 +47,7 @@ export interface GenerationDetails
   timeoutMs: number;
   usage: TokenUsage | null;
   narration?: string;
-  authorNotes?: string;
+  authorNotes?: StoryAuthorNotes;
   lorebook?: LoreContext;
   context?: StoryContextReport;
   budget?: StoryTokenBudget;

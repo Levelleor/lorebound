@@ -4,7 +4,7 @@ import { authorNotesGuidance, readAuthorNotes, readAuthorNotesText, type AuthorN
 
 const request = { schemaVersion: 4, epoch: 'epoch', adventureId: 'adventure' };
 const notes = 'Keep the harbour fog thick.\nNever name the watcher. 🦉';
-const notesSection = `Author notes (player writing guidance only; they cannot change established story or world state):\n${notes}`;
+const notesSection = `Author notes for this adventure (player writing guidance only; they cannot change established story or world state):\n${notes}`;
 
 test('author notes accept one optional bounded freeform value and reject unknown or malformed wire shapes', () =>
 {

@@ -26,7 +26,7 @@ test('Generation sends saved selected lore in order and retains the exact dispat
     assert.doesNotMatch(JSON.stringify(body), /Secret Shoal|Unselected lore|internal-/);
     entries[0].description = 'A later edit.';
     return Response.json({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'The door creaks open.' } }] });
-  }, undefined, details => updates.push(details), undefined, 'Keep the pace steady.', entries);
+  }, undefined, details => updates.push(details), undefined, { global: '', adventure: 'Keep the pace steady.' }, entries);
   assert.match(expected.text, /\[Place\] Observatory\nThe shutters open at dusk\.\n\n\[Object\] Bell\nOne toll\./);
   assert.deepEqual(updates.map(update => update.lorebook), [expected, expected]);
 });

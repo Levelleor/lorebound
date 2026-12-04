@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import type { StoryAuthorNotes } from './authorNotes';
   import { characterCount, contextSectionLabels } from './contextLimits';
   import { indexRecall, recallExcerpts, type RecallReport } from './episodicRecall';
   import { host } from './host';
@@ -108,7 +109,7 @@
   let policyError = '';
   let capacity: Awaited<ReturnType<typeof resolveModelCapacity>> | null = null;
   let capacityProbe: AbortController | null = null;
-  let guidance: { style: NarrationStyle; notes: string; entries: LoreEntry[] } | null = null;
+  let guidance: { style: NarrationStyle; notes: StoryAuthorNotes; entries: LoreEntry[] } | null = null;
 
   $: hasLocalProfile = Boolean(profile);
   $: if (mounted && tab === 'context') void loadCompactions(epoch, adventureId, projection?.version);
@@ -215,10 +216,10 @@
     readFailed = false;
     try
     {
-      const [narration, notes, lore] = await Promise.all([
-        host.readNarration(target), host.readAuthorNotes(target), host.readLorebook(target)
+      const [narration, global, adventure, lore] = await Promise.all([
+        host.readNarration(target), host.readGlobalAuthorNotes(targetEpoch), host.readAuthorNotes(target), host.readLorebook(target)
       ]);
-      if (attempt === sequence) guidance = { style: narration.style, notes: notes.notes, entries: lore.entries };
+      if (attempt === sequence) guidance = { style: narration.style, notes: { global: global.notes, adventure: adventure.notes }, entries: lore.entries };
     }
     catch
     {
@@ -253,6 +254,11 @@
     const unwatch = watchPromptChanges((change, remote) =>
     {
       if (tab !== 'context' || change?.epoch !== epoch) return;
+      if (change.kind === 'global-author-notes')
+      {
+        if (profile) void loadGuidance(epoch, adventureId);
+        return;
+      }
       if (!change.adventureId && remote) void onRefreshModels();
       if (change.adventureId === adventureId)
       {

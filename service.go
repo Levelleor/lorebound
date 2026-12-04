@@ -56,6 +56,14 @@ func (s *LibraryService) SaveAuthorNotes(req store.SaveAuthorNotesRequest) (stor
 	return s.store.SaveAuthorNotes(context.Background(), req)
 }
 
+func (s *LibraryService) ReadGlobalAuthorNotes(req store.GlobalAuthorNotesRequest) (store.GlobalAuthorNotes, error) {
+	return s.store.ReadGlobalAuthorNotes(context.Background(), req)
+}
+
+func (s *LibraryService) SaveGlobalAuthorNotes(req store.SaveGlobalAuthorNotesRequest) (store.GlobalAuthorNotes, error) {
+	return s.store.SaveGlobalAuthorNotes(context.Background(), req)
+}
+
 func (s *LibraryService) ReadLorebook(req store.ReadRequest) (store.Lorebook, error) {
 	return s.store.ReadLorebook(context.Background(), req)
 }

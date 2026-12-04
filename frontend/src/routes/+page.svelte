@@ -6,6 +6,7 @@
   import StoryWorkspace from '../lib/StoryWorkspace.svelte';
   import ConnectionSettings from '../lib/ConnectionSettings.svelte';
   import ContextSidebar from '../lib/ContextSidebar.svelte';
+  import GlobalAuthorNotes from '../lib/GlobalAuthorNotes.svelte';
   import { indexRecall, recallExcerpts } from '../lib/episodicRecall';
   import { ModelError, generateLocal, type Connections } from '../lib/models';
   import { simulatedGeneration, type GenerationInput } from '../lib/coordinator';
@@ -30,6 +31,7 @@
   let storyLocked = false;
   let modelLocked = false;
   let modelsOpen = false;
+  let globalNotesOpen = false;
   let connections: Connections | null = null;
   let modelSequence = 0;
   let pendingModelRead: AbortSignal | null = null;
@@ -196,12 +198,13 @@
     let notes;
     try
     {
-      notes = await host.readAuthorNotes(target);
+      const [global, adventure] = await Promise.all([host.readGlobalAuthorNotes(target.epoch), host.readAuthorNotes(target)]);
+      notes = { global: global.notes, adventure: adventure.notes };
     }
     catch
     {
       signal.throwIfAborted();
-      throw new ModelError('Author notes could not be read. Open Narration style to check the saved notes before trying again. Your input is retained and no model request was sent.');
+      throw new ModelError('Author notes could not be read. Check Global author notes and the notes in Narration style. Your input is retained and no model request was sent.');
     }
     signal.throwIfAborted();
     let lorebook;
@@ -233,7 +236,7 @@
         throw new ModelError('The story or its recall setting changed. Generate again with the current story. Your input is retained.');
     };
     if (recallSetting.enabled) verifyRecall(recallSetting);
-    const guidance = { style: narration.style, notes: notes.notes, lore: lorebook.entries };
+    const guidance = { style: narration.style, notes, lore: lorebook.entries };
     const attempts: CompactionAttemptDetails[] = [];
     let attempted = false;
     const compactForNarration = async (plan: CompactionPlan) =>
@@ -278,7 +281,7 @@
       }
       onDiagnostics?.(attempts.length ? { ...detail, compaction: [...attempts] } : detail);
     };
-    return generateLocal(loaded.profile, request, signal, fetch, onProgress, observe, narration.style, notes.notes, lorebook.entries,
+    return generateLocal(loaded.profile, request, signal, fetch, onProgress, observe, narration.style, notes, lorebook.entries,
       memory?.parts, async (window, budget) =>
       {
         if (attempted) return;
@@ -329,7 +332,7 @@
     failedPlan = null;
     compactionAttempt = null;
     const sequence = ++loadSequence;
-    busy = true; error = ''; current = null; storyLocked = false; modelLocked = false; modelsOpen = false; storyStatus = '✓ Saved';
+    busy = true; error = ''; current = null; storyLocked = false; modelLocked = false; modelsOpen = false; globalNotesOpen = false; storyStatus = '✓ Saved';
     try {
       const next = await host.list();
       const id = new URL(window.location.href).searchParams.get('adventure');
@@ -393,12 +396,16 @@
   <a class="brand" href="/" onclick={(event) => { event.preventDefault(); void showLibrary(); }} aria-label="Lorebound adventure library">▤ <span>Lorebound</span></a>
   <div class="header-actions">
     <span class="save-status" role="status">{busy ? 'Loading…' : pending ? 'Creation unconfirmed' : current && !error ? storyStatus : library && !error ? 'Library ready' : 'Unavailable'}</span>
+    <button class="quiet" aria-label="Global author notes" title="Global author notes" onclick={() => globalNotesOpen = true} disabled={!library || busy || modelLocked}>
+      <span aria-hidden="true">✎</span> <span class="settings-text">Global author notes</span>
+    </button>
     <button class="quiet" aria-label="Model settings" onclick={() => modelsOpen = true} disabled={!library || busy || modelLocked}>⚙ <span class="settings-text">Models</span></button>
     {#if current}<button class="quiet" onclick={showLibrary} disabled={busy || storyLocked}>Library</button>{/if}
   </div>
 </header>
 
 {#if modelsOpen && library}<ConnectionSettings epoch={library.epoch} onSaved={modelsSaved} onClose={() => modelsOpen = false} />{/if}
+{#if globalNotesOpen && library}<GlobalAuthorNotes epoch={library.epoch} onClose={() => globalNotesOpen = false} />{/if}
 
 {#if error || (pending && !busy)}
   <div class="error-banner" role="alert">

@@ -12,6 +12,10 @@
     'partial-response': 'The server returned some prose before the overflow.'
   };
   const number = new Intl.NumberFormat();
+  const noteScopes = [
+    { key: 'global', label: 'Global author notes' },
+    { key: 'adventure', label: 'Author notes for this adventure' }
+  ] as const;
 </script>
 
 <details class="generation-inspector">
@@ -49,9 +53,18 @@
       <p class="usage-heading">Narration style guidance</p>
       {#if diagnostics.narration}<pre class="style-guidance">{diagnostics.narration}</pre>
       {:else}<p>No narration preferences selected.</p>{/if}
-      <p class="usage-heading">Author notes</p>
-      {#if diagnostics.authorNotes?.trim()}<pre class="author-notes-guidance">{diagnostics.authorNotes}</pre>
-      {:else}<p>No author notes were sent with this attempt.</p>{/if}
+    {/if}
+    {#if diagnostics.authorNotes && (diagnostics.requests?.length || diagnostics.context?.blocked)}
+      {#each noteScopes as { key, label } (key)}
+        <p class="usage-heading">{label}</p>
+        {#if !diagnostics.authorNotes[key].trim()}
+          <p>No note was set for this scope.</p>
+        {:else if diagnostics.context?.blocked}
+          <p>This note was part of the blocked request.</p>
+        {:else}
+          <pre class="author-notes-guidance">{diagnostics.authorNotes[key]}</pre>
+        {/if}
+      {/each}
     {/if}
     {#if diagnostics.lorebook}
       <p class="usage-heading">Lorebook activation</p>

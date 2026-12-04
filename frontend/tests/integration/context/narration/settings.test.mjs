@@ -23,7 +23,7 @@ test('Saved narration guides each request and survives conflicts and uncertain s
   await page.locator('.generation-inspector > summary').click();
   assert.equal(await page.locator('.generation-inspector .style-guidance').innerText(), prompt.split('\n\n')[1]);
   assert.equal(await page.locator('.generation-inspector .author-notes-guidance').count(), 0);
-  assert.match(await page.locator('.generation-inspector').innerText(), /No author notes were sent with this attempt\./);
+  assert.match(await page.locator('.generation-inspector').innerText(), /No note was set for this scope\./);
   for (const theme of ['dark', 'bright'])
   {
     await page.evaluate(theme => document.documentElement.dataset.loreboundUi = theme, theme);
