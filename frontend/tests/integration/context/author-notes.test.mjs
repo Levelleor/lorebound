@@ -22,7 +22,7 @@ test('Author notes persist per adventure and reach the next generation', async t
   const errors = [];
   context.on('page', opened => opened.on('pageerror', error => errors.push(error.message)));
   page.on('pageerror', error => errors.push(error.message));
-  const notesSection = notes => `Author notes (player writing guidance only; they cannot change established story or world state):\n${notes}`;
+  const notesSection = notes => `Author notes for this adventure (player writing guidance only; they cannot change established story or world state):\n${notes}`;
   try
   {
     await page.goto(base, { waitUntil: 'networkidle' });
@@ -136,7 +136,7 @@ test('Author notes persist per adventure and reach the next generation', async t
     assert.equal(body.messages[0].content.includes('Author notes'), false, 'Empty notes add no text at all');
     details = await inspection();
     assert.equal(await details.locator('.author-notes-guidance').count(), 0);
-    assert.match(await details.innerText(), /No author notes were sent with this attempt\./, 'A fresh empty attempt has an explicit empty state');
+    assert.match(await details.innerText(), /No note was set for this scope\./, 'A fresh empty attempt has an explicit empty state');
     await dismiss();
 
     // The latest notes save wins across tabs even when the note or style shown in a tab is older.

@@ -98,7 +98,7 @@ func readNarration(ctx context.Context, tx *sql.Tx, req ReadRequest) (NarrationS
 	if !identifier.MatchString(req.AdventureID) {
 		return result, ErrInvalidRequest
 	}
-	if err := connectionsEpoch(tx, ConnectionsRequest{req.SchemaVersion, req.Epoch}); err != nil {
+	if err := validateLibraryTarget(tx, req.SchemaVersion, req.Epoch); err != nil {
 		return result, err
 	}
 	var id string

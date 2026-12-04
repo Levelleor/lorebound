@@ -16,7 +16,9 @@ test('Generation rejects oversized author notes and player input before any prov
     let details: GenerationDetails | undefined;
     await assert.rejects(generateLocal({ ...profile, contextLimits: limits }, { input: playerInput, history: [] },
       new AbortController().signal, async () => assert.fail('unexpected provider dispatch'), undefined,
-      value => { details = value; }, undefined, notes, [entry]), new RegExp(`The ${section} section has \\d+ characters and its limit is [01]`));
+      value => { details = value; }, undefined, { global: notes, adventure: notes }, [entry]), new RegExp(`The ${section} section has \\d+ characters and its limit is [01]`));
     assert.ok(details?.context?.blocked);
+    assert.equal(details?.requests, undefined);
+    assert.deepEqual(details?.authorNotes, { global: notes, adventure: notes });
   }
 });

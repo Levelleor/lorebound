@@ -13,7 +13,7 @@ func TestStoryRecallUpgradeAndFork(t *testing.T) {
 	if _, err := s.SaveCompactionPolicy(ctx, CompactionPolicy{target, true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`ALTER TABLE compaction_policy DROP COLUMN recall; PRAGMA user_version=14`); err != nil {
+	if _, err := s.db.Exec(revertGlobalAuthorNotes + `ALTER TABLE compaction_policy DROP COLUMN recall; PRAGMA user_version=14`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

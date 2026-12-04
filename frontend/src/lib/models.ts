@@ -7,7 +7,7 @@ import { isID, isObject, plainTextToDocument } from './story.ts';
 import type { GenerationInput } from './coordinator.ts';
 import type { DiagnosticsObserver, GenerationDetails, StoryRequestDetails, TokenUsage } from './generationDiagnostics.ts';
 import type { NarrationStyle } from './narration.ts';
-import { readAuthorNotesText } from './authorNotes.ts';
+import type { StoryAuthorNotes } from './authorNotes.ts';
 import type { LoreEntry } from './lorebook.ts';
 import type { RecallCandidates } from './episodicRecall.ts';
 import { contextSectionLabels, characterCount, estimatePromptTokens, isContextLimits, type ContextLimits } from './contextLimits.ts';
@@ -252,7 +252,7 @@ export async function testConnection(profile: ModelEndpoint & Pick<ModelProfile,
   return 'complete';
 }
 
-export async function generateLocal(profile: ModelProfile, input: GenerationInput, signal: AbortSignal, fetcher: typeof fetch = fetch, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[], memory?: readonly HistoryPart[],
+export async function generateLocal(profile: ModelProfile, input: GenerationInput, signal: AbortSignal, fetcher: typeof fetch = fetch, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver, style?: NarrationStyle, authorNotes?: StoryAuthorNotes, loreEntries?: readonly LoreEntry[], memory?: readonly HistoryPart[],
   recoverMemory?: (window: number, budget: number) => Promise<readonly HistoryPart[] | undefined>,
   recall?: { candidates: RecallCandidates; beforeDispatch: () => Promise<void> }): Promise<string>
 {
@@ -267,7 +267,7 @@ export async function generateLocal(profile: ModelProfile, input: GenerationInpu
     timeoutMs: selected.timeoutMs,
     usage: null,
     ...(style ? { narration } : {}),
-    ...(authorNotes === undefined ? {} : { authorNotes: readAuthorNotesText(authorNotes) }),
+    ...(authorNotes ? { authorNotes: { ...authorNotes } } : {}),
     ...(lorebook ? { lorebook } : {}),
     ...(context ? { context } : {}),
     ...(budget ? { budget } : {})

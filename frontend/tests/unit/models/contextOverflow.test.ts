@@ -43,7 +43,7 @@ test('A measured overflow retries once with a shorter history and the same other
 {
   const sent: { model: string; messages: StoryPromptMessage[] }[] = [];
   const updates: GenerationDetails[] = [];
-  const notes = 'Keep the lantern visible.';
+  const notes = { global: 'Use short paragraphs.', adventure: 'Keep the lantern visible.' };
   const entry: LoreEntry = { ...first, activation: 'automatic', triggers: ['lantern'] };
   const result = await generateLocal(retryProfile, retryInput, new AbortController().signal, async (_url, options) =>
   {
@@ -57,6 +57,7 @@ test('A measured overflow retries once with a shorter history and the same other
   assert.equal(initial.model, retry.model);
   assert.deepEqual(initial.messages[0], retry.messages[0]);
   assert.match(initial.messages[0].content, /Observatory/);
+  assert.match(initial.messages[0].content, /Global author notes[^\n]*\nUse short paragraphs\.[\s\S]*Author notes for this adventure[^\n]*\nKeep the lantern visible\./);
   assert.deepEqual(initial.messages[2], retry.messages[2]);
   assert.equal(estimatePromptTokens(initial.messages[1].content) - estimatePromptTokens(retry.messages[1].content), 320);
   assert.match(retry.messages[1].content, /A lantern 🦉 hangs above the door\.$/);

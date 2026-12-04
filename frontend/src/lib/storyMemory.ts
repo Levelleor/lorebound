@@ -1,5 +1,6 @@
 import { buildStoryMemory, compactionSettings, planCompaction, type CompactionJob, type CompactionPlan, type CompactionState, type HistoryPart, type StoryCompaction } from './compaction.ts';
 import type { GenerationInput } from './coordinator.ts';
+import type { StoryAuthorNotes } from './authorNotes.ts';
 import { estimatePromptTokens } from './contextLimits.ts';
 import type { CompactionAttemptDetails } from './generationDiagnostics.ts';
 import { host } from './host.ts';
@@ -40,7 +41,7 @@ export function storyMemory(loaded: LoadedMemory)
   return buildStoryMemory(loaded.passages, loaded.state?.summaries ?? [], compactionSettings(loaded.profile));
 }
 
-interface Guidance { style: NarrationStyle; notes: string; lore: readonly LoreEntry[] }
+interface Guidance { style: NarrationStyle; notes: StoryAuthorNotes; lore: readonly LoreEntry[] }
 
 export function foregroundCompaction(loaded: LoadedMemory, request: GenerationInput, guidance: Guidance, measuredBudget?: number): CompactionPlan | null
 {

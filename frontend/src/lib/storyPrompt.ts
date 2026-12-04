@@ -2,7 +2,7 @@ import { bytesPerEstimatedToken, characterCount, estimatePromptTokens, promptByt
 import type { HistoryPart } from './compaction.ts';
 import type { GenerationInput } from './coordinator.ts';
 import { loreContext, type LoreEntry } from './lorebook.ts';
-import { authorNotesGuidance } from './authorNotes.ts';
+import { authorNotesGuidance, type StoryAuthorNotes } from './authorNotes.ts';
 import { narrationInstructions, type NarrationStyle } from './narration.ts';
 import type { RecallCandidates, RecallExcerpt, RecallReport } from './episodicRecall.ts';
 
@@ -235,11 +235,12 @@ export function prepareStoryPrompt(input: GenerationInput, narration: string, no
   return { ...result, context };
 }
 
-export function prepareLocalStoryPrompt(input: GenerationInput, style?: NarrationStyle, authorNotes?: string, loreEntries?: readonly LoreEntry[],
+export function prepareLocalStoryPrompt(input: GenerationInput, style?: NarrationStyle, authorNotes?: StoryAuthorNotes, loreEntries?: readonly LoreEntry[],
   settings?: StoryPromptSettings, memory?: readonly HistoryPart[], recall?: RecallCandidates)
 {
   const narration = style ? narrationInstructions(style) : '';
-  const notes = authorNotes === undefined ? '' : authorNotesGuidance(authorNotes);
+  const notes = authorNotes ? [authorNotesGuidance(authorNotes.global, 'Global author notes'), authorNotesGuidance(authorNotes.adventure)]
+    .filter(Boolean).join(promptSeparator) : '';
   const { contextLimits, contextWindowTokens, replyReserveTokens = 0 } = settings ?? {};
   const inputBudget = contextWindowTokens === undefined ? undefined : contextWindowTokens - replyReserveTokens;
   return { ...prepareStoryPrompt(input, narration, notes, loreEntries, contextLimits, inputBudget, memory, recall), narration };

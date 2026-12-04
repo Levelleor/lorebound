@@ -153,7 +153,7 @@ func TestContextLimitsUpgradeAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(revertCompaction + revertLorebookActivation + dropContextBudgetColumns + `ALTER TABLE model_profiles DROP COLUMN context_limits; PRAGMA user_version=10`); err != nil {
+	if _, err := s.db.Exec(revertGlobalAuthorNotes + revertCompaction + revertLorebookActivation + dropContextBudgetColumns + `ALTER TABLE model_profiles DROP COLUMN context_limits; PRAGMA user_version=10`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -199,7 +199,7 @@ func TestContextBudgetUpgradeAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(revertCompaction + revertLorebookActivation + dropContextBudgetColumns + `PRAGMA user_version=11`); err != nil {
+	if _, err := s.db.Exec(revertGlobalAuthorNotes + revertCompaction + revertLorebookActivation + dropContextBudgetColumns + `PRAGMA user_version=11`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -264,7 +264,7 @@ func TestConnectionsUpgradePreservesCanonAndRollsBackConflicts(t *testing.T) {
 			if _, err := s.SaveDraft(ctx, draft); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.db.Exec(revertCompaction + `DROP TABLE lore_entries; DROP TABLE author_notes; DROP TABLE narration_settings; DROP TABLE model_settings; DROP TABLE model_profiles; PRAGMA user_version=5;`); err != nil {
+			if _, err := s.db.Exec(revertGlobalAuthorNotes + revertCompaction + `DROP TABLE lore_entries; DROP TABLE author_notes; DROP TABLE narration_settings; DROP TABLE model_settings; DROP TABLE model_profiles; PRAGMA user_version=5;`); err != nil {
 				t.Fatal(err)
 			}
 			if conflict {

@@ -3,7 +3,7 @@ import { readDraft, type Draft, type DraftRequest } from './draft';
 import { readCreateResult, readCommitResult, readLibrary, readSnapshot, schemaVersion, type CreateRequest, type CommitRequest } from './library';
 import { readConnections, type SaveConnections } from './models';
 import { readNarration, type NarrationRequest, type SaveNarration } from './narration';
-import { readAuthorNotes, type AuthorNotes, type AuthorNotesRequest } from './authorNotes';
+import { readAuthorNotes, readGlobalAuthorNotes, type AuthorNotes, type AuthorNotesRequest, type GlobalAuthorNotes } from './authorNotes';
 import { readLorebook, readLoreEntry, sameLoreContent, type LorebookRequest, type LoreEntry } from './lorebook';
 import { readCompactionState, type CompactionJob, type StoryCompaction } from './compaction';
 import { readStoryRecall } from './episodicRecall';
@@ -61,6 +61,16 @@ export const host = {
   {
     const saved = readAuthorNotes(await call('SaveAuthorNotes', request), request);
     announcePromptChange({ epoch: request.epoch, adventureId: request.adventureId });
+    return saved;
+  },
+  readGlobalAuthorNotes: async (epoch: string) =>
+    readGlobalAuthorNotes(await call('ReadGlobalAuthorNotes', { schemaVersion, epoch }), { schemaVersion, epoch }),
+  saveGlobalAuthorNotes: async (request: GlobalAuthorNotes) =>
+  {
+    const { schemaVersion, epoch } = request;
+    const saved = readGlobalAuthorNotes(await call('SaveGlobalAuthorNotes', request), { schemaVersion, epoch });
+    if (saved.notes !== request.notes) throw new Error('unsupported_author_notes');
+    announcePromptChange({ epoch, kind: 'global-author-notes' });
     return saved;
   },
   readLorebook: async (request: LorebookRequest) => readLorebook(await call('ReadLorebook', request), request),

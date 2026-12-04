@@ -204,6 +204,8 @@ func TestStorageFailureAndCancelledRequest(t *testing.T) {
 	}
 }
 
+const revertGlobalAuthorNotes = `ALTER TABLE library_meta DROP COLUMN global_author_notes;`
+
 const revertCompaction = `DROP TABLE IF EXISTS compaction_jobs;
  DROP TABLE IF EXISTS compaction_policy; DROP TABLE IF EXISTS compactions;
  ALTER TABLE model_profiles DROP COLUMN compaction;`

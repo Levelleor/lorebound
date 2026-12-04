@@ -135,23 +135,9 @@ func addContextBudget(tx *sql.Tx) error {
 	return err
 }
 
-func connectionsEpoch(tx *sql.Tx, req ConnectionsRequest) error {
-	if req.SchemaVersion != SchemaVersion || req.Epoch == "" {
-		return ErrInvalidRequest
-	}
-	current, err := epoch(tx)
-	if err != nil {
-		return err
-	}
-	if current != req.Epoch {
-		return ErrWrongEpoch
-	}
-	return nil
-}
-
 func readConnections(ctx context.Context, tx *sql.Tx, req ConnectionsRequest) (Connections, error) {
 	result := Connections{ConnectionsRequest: req, Profiles: []ModelProfile{}}
-	if err := connectionsEpoch(tx, req); err != nil {
+	if err := validateLibraryTarget(tx, req.SchemaVersion, req.Epoch); err != nil {
 		return result, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT revision,mode,COALESCE(active_profile_id,'') FROM model_settings WHERE id=1`).Scan(&result.Revision, &result.Mode, &result.ActiveProfileID); err != nil {
