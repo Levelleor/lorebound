@@ -22,6 +22,18 @@ For everyday use of an **already built binary** with the regular library, use `b
 
 The current host is launched/stopped from the terminal. Automatic browser launching, second-launch handoff, port fallback and Settings → Quit are still future work. Host/Origin restrictions are browser-request precautions, not authentication of arbitrary local processes. Local narration sends prose directly from the browser to the selected server. Go stores only fixed nonsecret profile metadata; authenticated connections are not supported yet.
 
+## Linux releases
+
+The [Release workflow](../.github/workflows/release.yml) uses Release Please to maintain a release PR on `main`. Enable **Allow GitHub Actions to create and approve pull requests** in the repository's Actions settings for the workflow token. GitHub may ask a maintainer to approve Verify runs on the generated PR.
+
+Give releasable commits or squash titles a Conventional Commit prefix. The first proposal is `0.1.0`. A `fix:` then proposes a patch and a `feat:` proposes a minor version. Breaking changes still propose a minor version while Lorebound is pre-1.0. Use a `Release-As: 1.0.0` footer on a merged commit when the owner explicitly decides to move to 1.0. Review the changes to `version.txt`, the manifest and `CHANGELOG.md` before merging the release PR.
+
+Merging the release PR runs Verify on that merge commit, builds the Linux x86-64 tarball and tests its extracted binary in a clean Ubuntu job. A separate publish job checks the tarball's checksum from the smoke test, then creates the matching tag and publishes the archive. See the [quick-start guide](release-quick-start.md) for installation.
+
+For a failed release, rerun failed jobs from the original Release run. Rerun all jobs if its Actions artifact has expired. The workflow can resume its own draft, leaves an already published archive in place, and stops if the tag or release conflicts with the merge commit. The pending label stays on the merged PR until publishing succeeds, so Release Please holds the next proposal while a release is in flight.
+
+## Application verification
+
 The [Verify workflow](../.github/workflows/verify.yml) owns repeatable verification for pull requests and main pushes. It checks Markdown file links and rejects committed verification output. Application/tooling changes also run the build, typecheck, unit, real SQLite, Firefox/Chromium/host/recovery and exact restart suite on Ubuntu 24.04. Documentation-only changes run repository checks; manual workflow dispatch runs the full suite.
 
 Run `agentctl verify` from the repository root after provisioning the browsers below. The gates run the existing checks in order; CI remains unchanged. Use focused local checks for debugging, or this recipe to reproduce the full CI suite:

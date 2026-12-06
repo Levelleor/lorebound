@@ -67,3 +67,13 @@ Records are indexed here.
 - [STORY-0052: Keep the Context preview steady during refreshes](STORY-0052-keep-the-context-preview-steady-during-refreshes.md)
 
 - [STORY-0053: Use global author notes in local Story narration](STORY-0053-use-global-author-notes-in-local-story-narration.md)
+
+- [STORY-0054: Prioritize automatic Lorebook matches in local Story](STORY-0054-prioritize-automatic-lorebook-matches-in-local-story.md)
+
+- [STORY-0055: Manually recall an older passage for the next local Story turn](STORY-0055-manually-recall-an-older-passage-for-the-next-local-story-turn.md)
+
+- [STORY-0056: Check local Story token estimates against llama.cpp](STORY-0056-check-local-story-token-estimates-against-llama-cpp.md)
+
+- [STORY-0057: Add a Dark and Bright appearance setting](STORY-0057-add-a-dark-and-bright-appearance-setting.md)
+
+- [STORY-0058: Automate versioned Lorebound releases](STORY-0058-automate-versioned-lorebound-releases.md)

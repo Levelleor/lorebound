@@ -1,21 +1,42 @@
 # Agent entry point
 
-This repository uses `agentctl` for work planning and task state. Pi loads this file on startup.
+This repository uses `agentctl` for work planning, context retrieval, verification and task state. Pi loads this file on startup.
 
-1. Run `agentctl task claim next` to select by priority or `agentctl task claim STORY-0001` to claim that task directly; both return the claimed story metadata, not its prompt.
-2. Run `agentctl task getcontext [STORY-0001]` to load the full task context after claiming or when resuming.
-3. Implement and test, then run `agentctl task complete [STORY-0001]`. This marks work `implemented`, not verified or accepted.
-4. Record task discoveries with `agentctl task notes add "text"` (or `task STORY-0001 notes add "text"`).
-5. Run `agentctl verify` for all gates, `verify list` to inspect them, or `verify NAME` for one. Add missing gates with `verify add NAME -- COMMAND` without weakening existing ones. This is your testing entrypoint, this also must pass for task complete command to be allowed so rely on it.
-6. Use `agentctl --help` for all commands, or `--json` for integration.
-7. You can use llama-cpp to actually launch an AI model at `/~/ai-models/Qwen3-4B-Q4_K_M.gguf` to perform the testing. Keep the context size below 37000 tokens so that it doesn't fail due to lack of memory.
+## Task workflow
 
-Use `agentctl work` and `agentctl knowledge` instead of manually finding planning documents. Project context is declared in `.agentctl/project.yaml`; optional paths are references only.
+1. Claim and load the next task: `agentctl task claim next && agentctl task getcontext`.
+2. For a specific task: `agentctl task claim 1 && agentctl task getcontext 1`.
+3. When resuming, run `agentctl task getcontext` without claiming again.
+4. Implement the requirements, run targeted tests as needed, then run `agentctl task complete`. Completion runs all registered gates and marks the task `implemented` only if they pass. Independent review and acceptance remain separate.
+5. Record important discoveries with `agentctl task notes add "text"`.
+
+If an orchestrator has already claimed the task and supplied its context, do not claim another task or complete it independently unless instructed.
+
+## Context and discovery
+
+Use `agentctl` instead of manually searching planning documents. Retrieve progressively:
+
+- Discover: `agentctl work list --fields id,title,status,summary --json`.
+- Check blockers: `agentctl work blockers --json`.
+- Find knowledge: `agentctl knowledge search "topic" --fields id,summary,excerpt --limit 10 --json`.
+- Investigate: `agentctl work search '/token|usage/i' --ids 1,2 --group-by none --limit 20 --json`.
+
+Prefer batched retrieval, field projections and scoped searches with explicit limits. Retrieve full bodies with `show ID --body` only when necessary. Provide concise summaries with `--summary` when creating records.
+
+Project context is declared in `.agentctl/project.yaml`; optional paths are references only. Use command-specific `--help` for additional options.
+
+## Verification
+
+Use `agentctl verify` for all gates, `agentctl verify list` to inspect them, or `agentctl verify NAME` for one. Output is failure-focused; use `--verbose` only when full logs are needed.
+
+Add missing gates with `agentctl verify add NAME -- COMMAND`. Never remove or weaken existing gates merely to pass verification.
+
+For model testing, use llama-cpp with `$HOME/ai-models/Qwen3-4B-Q4_K_M.gguf`. Keep the configured context size below 37,000 tokens to avoid exhausting memory.
+
+## Repository conventions
+
+- Use `scripts/` for executable build, launch and verification helpers. `scripts/verify-host.sh` runs host request checks and invokes the browser suite.
+- Put frontend unit tests in `frontend/tests/unit/`, organised by the source module whose public behaviour they exercise.
+- Put browser integration tests in `frontend/tests/integration/`. Keep shared fixtures in `frontend/tests/integration/support/` and feature-specific fixtures beside their tests.
 
 Never silently modify accepted requirements, decisions or verification policy merely to pass a task. Never commit credentials or `.agentctl/runtime/`. Parallel worktrees require a shared coordinator.
-
-## Repository scripts and frontend tests
-
-- Use `scripts/` for executable workflow helpers that build, launch, or verify the project. For example, `scripts/verify-host.sh` runs host request checks and invokes the browser suite.
-- Put frontend unit tests in `frontend/tests/unit/` under the source module whose public behavior they exercise. Use the module name for the test file or group suites for a larger module in a directory named after it.
-- Put browser integration tests in `frontend/tests/integration/`. Keep shared integration fixtures in `frontend/tests/integration/support/` and feature-specific fixtures beside the tests that use them.
