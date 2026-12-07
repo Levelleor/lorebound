@@ -1,0 +1,7 @@
+{
+  "name": "lorebound-release-tools",
+  "private": true,
+  "devDependencies": {
+    "release-it": "21.1.3"
+  }
+}

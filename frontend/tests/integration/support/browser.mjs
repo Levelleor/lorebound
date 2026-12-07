@@ -5,9 +5,9 @@ import { firefox } from 'playwright';
 import { openHost } from './host.mjs';
 import { captureLibrary, expectLibraryReopened } from './persistence.mjs';
 
-export async function browserFixture(t, { browserType = firefox, allowProvider = false } = {})
+export async function browserFixture(t, { browserType = firefox, allowProvider = false, hostOptions } = {})
 {
-  const host = await openHost(t);
+  const host = await openHost(t, hostOptions);
   const artifactDir = process.env.LOREBOUND_ARTIFACT_DIR;
   const artifacts = artifactDir ? resolve(artifactDir) : host.directory;
   await mkdir(artifacts, { recursive: true });

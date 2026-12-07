@@ -22,7 +22,7 @@ async function availablePort()
   });
 }
 
-export async function openHost(t)
+export async function openHost(t, { binary = executable, cwd } = {})
 {
   const directory = await mkdtemp(join(tmpdir(), 'lorebound-browser-'));
   let host;
@@ -62,7 +62,8 @@ export async function openHost(t)
 
   async function start()
   {
-    const process = spawn(executable, ['-data-dir', directory, '-port', String(port)], {
+    const process = spawn(binary, ['-data-dir', directory, '-port', String(port)], {
+      cwd,
       stdio: ['ignore', 'pipe', 'pipe']
     });
     host = process;

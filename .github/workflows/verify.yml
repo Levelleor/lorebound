@@ -2,15 +2,14 @@ name: Verify
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,7 +35,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           application=false
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
             application=true
           else
             git diff --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/lorebound-changed-files"

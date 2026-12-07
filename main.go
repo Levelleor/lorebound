@@ -17,10 +17,17 @@ import (
 //go:embed all:frontend/build
 var assets embed.FS
 
+var projectVersion = "dev"
+
 func main() {
 	dataDir := flag.String("data-dir", "", "library directory (defaults to per-user application data)")
 	port := flag.Int("port", 8080, "loopback HTTP port")
+	version := flag.Bool("version", false, "print the Lorebound version and exit")
 	flag.Parse()
+	if *version {
+		fmt.Println(projectVersion)
+		return
+	}
 	if *port < 1 || *port > 65535 {
 		log.Fatal("supply a valid -port")
 	}

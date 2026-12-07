@@ -1,0 +1,76 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lorebound-release
+  queue: max
+
+jobs:
+  verify:
+    name: Verify the pushed commit
+    uses: ./.github/workflows/verify.yml
+
+  release:
+    name: Test and publish the Linux archive
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f # v6.1.0
+        with:
+          node-version: '24.22.3' # release-it requires Node 24.15 or newer on Node 24.
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            .github/release-tools/package-lock.json
+      - name: Install release-it
+        run: npm --prefix .github/release-tools ci --ignore-scripts
+      - name: Prepare the embedded frontend and browser harness
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx --no-install playwright install --with-deps firefox
+      - name: Calculate the release version
+        id: version
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+        run: |
+          version=$(bash scripts/release-version.sh "$BEFORE_SHA")
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Build and test the archive
+        id: archive
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          archive=$(bash scripts/package-release.sh "$VERSION" "$RUNNER_TEMP")
+          bash scripts/verify-release.sh "$VERSION" "$RUNNER_TEMP/$archive"
+          echo "name=$archive" >> "$GITHUB_OUTPUT"
+      - name: Tag and publish the tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+          ARCHIVE: ${{ runner.temp }}/${{ steps.archive.outputs.name }}
+        run: bash scripts/publish-release.sh "$VERSION" "$ARCHIVE"
