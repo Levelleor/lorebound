@@ -1,0 +1,10 @@
+{
+  "npm": false,
+  "git": {
+    "tagMatch": "v[0-9]*",
+    "requireUpstream": false
+  },
+  "increment": "patch",
+  "preReleaseId": "rc",
+  "preReleaseBase": "1"
+}

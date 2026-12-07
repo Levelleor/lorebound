@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-archive=${1:?Supply the tested release archive}
-tested_sha256=${2:?Supply the archive checksum from the smoke test}
+version=${1:?Supply the tested release version}
+archive=${2:?Supply the tested release archive}
 repository=${GITHUB_REPOSITORY:?Set GITHUB_REPOSITORY}
-version=$(cat version.txt)
 tag="v$version"
 asset_name="lorebound-$tag-linux-x86_64.tar.gz"
 source_commit=$(git rev-parse HEAD)
@@ -16,10 +15,13 @@ fail() {
   exit 1
 }
 
-[[ ${archive##*/} == "$asset_name" && $tested_sha256 =~ ^[0-9a-f]{64}$ ]] ||
-  fail 'Expected a versioned archive and a SHA-256 checksum'
-printf '%s  %s\n' "$tested_sha256" "$archive" | sha256sum --check --status ||
-  fail 'Archive differs from the one tested in the browser'
+[[ ${archive##*/} == "$asset_name" ]] || fail 'Archive name does not match the release version'
+checksum=$(sha256sum "$archive")
+tested_sha256=${checksum%% *}
+prerelease=false
+if [[ $version == *-* ]]; then
+  prerelease=true
+fi
 
 remote_tag_commit() {
   git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
@@ -55,6 +57,8 @@ if [[ -n $release ]]; then
 
   if [[ $(jq -r '.draft' <<< "$release") == false ]]; then
     [[ $asset_state == uploaded ]] || fail "Published $tag is missing the release archive"
+    [[ $(jq -r '.prerelease' <<< "$release") == "$prerelease" ]] ||
+      fail "Published $tag has a different release type"
     printf '%s is already published at %s\n' "$tag" "$source_commit"
     exit 0
   fi
@@ -62,23 +66,13 @@ if [[ -n $release ]]; then
     fail "Unexpected asset state for $tag: $asset_state"
 fi
 
-notes=$(awk -v version="$version" '
-  /^##+ (\[)?[0-9]/ {
-    if (found) exit
-    if ($2 != version && index($2, "[" version "]") != 1) exit 1
-    found = 1
-  }
-  found { print }
-  END { if (!found) exit 1 }
-' CHANGELOG.md) || fail "Changelog must begin with the $version release notes"
-notes="$notes"$'\n\n'"<!-- Lorebound release $source_commit sha256:$tested_sha256 -->"
-
 if [[ -z $tag_commit ]]; then
   gh api --method POST "repos/$repository/git/refs" -f ref="$ref" -f sha="$source_commit" >/dev/null
 fi
 if [[ -z $release_id ]]; then
   release_id=$(gh api --method POST "$releases" -f tag_name="$tag" -f target_commitish="$source_commit" \
-    -f name="Lorebound $tag" -f body="$notes" -F draft=true --jq .id)
+    -f name="Lorebound $tag" -f body="<!-- Lorebound release $source_commit sha256:$tested_sha256 -->" \
+    -F generate_release_notes=true -F prerelease="$prerelease" -F draft=true --jq .id)
 fi
 
 # A failed upload can leave an empty starter asset on our draft.
@@ -88,6 +82,8 @@ if [[ $asset_state == starter ]]; then
 fi
 if [[ $asset_state != uploaded ]]; then
   if [[ -n $recorded_sha256 && $recorded_sha256 != "$tested_sha256" ]]; then
+    notes=$(jq -r '.body' <<< "$release" |
+      sed "s/^<!-- Lorebound release $source_commit sha256:$recorded_sha256 -->$/<!-- Lorebound release $source_commit sha256:$tested_sha256 -->/")
     gh api --method PATCH "$releases/$release_id" -f body="$notes" >/dev/null
   fi
   gh release upload "$tag" "$archive" --repo "$repository"
@@ -98,4 +94,4 @@ if [[ $asset_state != uploaded ]]; then
 fi
 
 [[ $(remote_tag_commit) == "$source_commit" ]] || fail "$tag no longer points to $source_commit"
-gh api --method PATCH "$releases/$release_id" -F draft=false --jq .html_url
+gh api --method PATCH "$releases/$release_id" -F draft=false -F prerelease="$prerelease" --jq .html_url

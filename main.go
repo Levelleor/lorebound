@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 
 	"github.com/Levelleor/lorebound/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -18,8 +17,7 @@ import (
 //go:embed all:frontend/build
 var assets embed.FS
 
-//go:embed version.txt
-var projectVersion string
+var projectVersion = "dev"
 
 func main() {
 	dataDir := flag.String("data-dir", "", "library directory (defaults to per-user application data)")
@@ -27,7 +25,7 @@ func main() {
 	version := flag.Bool("version", false, "print the Lorebound version and exit")
 	flag.Parse()
 	if *version {
-		fmt.Println(strings.TrimSpace(projectVersion))
+		fmt.Println(projectVersion)
 		return
 	}
 	if *port < 1 || *port > 65535 {

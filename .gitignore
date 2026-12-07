@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/.github/release-tools/node_modules/
 /.pnp
 .pnp.js
 

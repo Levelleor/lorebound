@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-archive=${1:?Supply a release archive}
-version=$(cat version.txt)
+version=${1:?Supply a release version}
+archive=${2:?Supply a release archive}
 package="lorebound-v${version}-linux-x86_64"
 if [[ ${archive##*/} != "$package.tar.gz" ]]; then
-  echo 'Archive name does not match the committed version' >&2
+  echo 'Archive name does not match the release version' >&2
   exit 1
 fi
 

@@ -24,19 +24,19 @@ The current host is launched/stopped from the terminal. Automatic browser launch
 
 ## Linux releases
 
-The [Release workflow](../.github/workflows/release.yml) uses Release Please to maintain a release PR on `main`. Enable **Allow GitHub Actions to create and approve pull requests** in the repository's Actions settings for the workflow token. GitHub may ask a maintainer to approve Verify runs on the generated PR.
+The [Release workflow](../.github/workflows/release.yml) runs on every push to `main`. It reuses Verify, then uses `release-it` to calculate the next version from Git tags. The first successful push publishes `v0.1.0-rc.1`. Subsequent pushes advance the candidate number. After a stable release, the next push starts a new series using the `increment` in `.release-it.json`, which defaults to `patch`. Set `minor` or `major` to choose a different bump for subsequent series. The same file sets the prerelease identifier.
 
-Give releasable commits or squash titles a Conventional Commit prefix. The first proposal is `0.1.0`. A `fix:` then proposes a patch and a `feat:` proposes a minor version. Breaking changes still propose a minor version while Lorebound is pre-1.0. Use a `Release-As: 1.0.0` footer on a merged commit when the owner explicitly decides to move to 1.0. Review the changes to `version.txt`, the manifest and `CHANGELOG.md` before merging the release PR.
+To publish stable, open a PR that adds or updates `.github/promote-release.txt` with the published candidate tag on one line, for example `v0.1.0-rc.3`. Include the release summary in the PR description. On merge, `release-it` derives `0.1.0` from that candidate. Keep the file in place after merging so later pushes resume automatic candidates. A promotion builds from the promotion merge commit.
 
-Merging the release PR runs Verify on that merge commit, builds the Linux x86-64 tarball and tests its extracted binary in a clean Ubuntu job. A separate publish job checks the tarball's checksum from the smoke test, then creates the matching tag and publishes the archive. See the [quick-start guide](release-quick-start.md) for installation.
+Each release builds the Linux x86-64 tarball and tests its extracted binary against a disposable library before creating a tag. The tag, archive name and `lorebound --version` use the same release version. GitHub generates the release notes from repository activity. See the [quick-start guide](release-quick-start.md) for installation.
 
-For a failed release, rerun failed jobs from the original Release run. Rerun all jobs if its Actions artifact has expired. The workflow can resume its own draft, leaves an already published archive in place, and stops if the tag or release conflicts with the merge commit. The pending label stays on the merged PR until publishing succeeds, so Release Please holds the next proposal while a release is in flight.
+For a failed release, rerun the failed jobs from the original Release run. The workflow can resume its own draft, leaves a published archive in place, and stops on a tag or release conflict.
 
 ## Application verification
 
 The [Verify workflow](../.github/workflows/verify.yml) owns repeatable verification for pull requests and main pushes. It checks Markdown file links and rejects committed verification output. Application/tooling changes also run the build, typecheck, unit, real SQLite, Firefox/Chromium/host/recovery and exact restart suite on Ubuntu 24.04. Documentation-only changes run repository checks; manual workflow dispatch runs the full suite.
 
-Run `agentctl verify` from the repository root after provisioning the browsers below. The gates run the existing checks in order; CI remains unchanged. Use focused local checks for debugging, or this recipe to reproduce the full CI suite:
+Run `agentctl verify` from the repository root after provisioning the browsers below. The gates run the existing checks in order. Use focused local checks for debugging, or this recipe to reproduce the full CI suite:
 
 ```sh
 bash scripts/build.sh

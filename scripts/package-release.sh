@@ -1,34 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-output_dir=${1:?Supply an output directory}
-version=$(cat version.txt)
+version=${1:?Supply a release version}
+output_dir=${2:?Supply an output directory}
 source_commit=$(git rev-parse HEAD)
-manifest_version=$(jq -er '."."' .release-please-manifest.json)
-committed_version=$(git show HEAD:version.txt)
-previous_version=$(git show HEAD^:version.txt)
-if [[ ! $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || $version == 0.0.0 ]] ||
-   [[ $manifest_version != "$version" ||
-      $committed_version != "$version" ||
-      $previous_version == "$version" ||
-      $(bin/lorebound --version) != "$version" ]]; then
-  echo 'Expected a new committed release version shared by the manifest and executable' >&2
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+  echo 'Expected a release-it version' >&2
   exit 1
 fi
-
-build_info=$(go version -m bin/lorebound)
-for setting in "vcs.revision=$source_commit" vcs.modified=false GOOS=linux GOARCH=amd64 CGO_ENABLED=0; do
-  if ! grep -Fxq $'\tbuild\t'"$setting" <<< "$build_info"; then
-    echo "Release executable has incorrect build metadata: $setting" >&2
-    exit 1
-  fi
-done
 
 package="lorebound-v${version}-linux-x86_64"
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 mkdir -p "$staging/$package/fonts" "$output_dir"
-install -m 0755 bin/lorebound "$staging/$package/lorebound"
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags server -buildvcs=true \
+  -ldflags "-X main.projectVersion=$version" -o "$staging/$package/lorebound" .
+if ! go version -m "$staging/$package/lorebound" | grep -Fx $'\tbuild\tvcs.modified=false' >/dev/null; then
+  echo 'Build the release from a clean checkout' >&2
+  exit 1
+fi
 install -m 0644 LICENSE "$staging/$package/LICENSE"
 install -m 0644 docs/release-quick-start.md "$staging/$package/README.md"
 install -m 0644 frontend/static/fonts/OFL-*.txt "$staging/$package/fonts/"

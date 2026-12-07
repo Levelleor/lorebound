@@ -2,28 +2,14 @@ name: Verify
 
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
-    inputs:
-      release-commit:
-        description: Release PR merge commit to verify and package
-        required: true
-        type: string
-    outputs:
-      release-artifact:
-        description: ID of the Linux release archive artifact
-        value: ${{ jobs.headless.outputs.release-artifact }}
-      release-archive:
-        description: Filename of the Linux release archive
-        value: ${{ jobs.headless.outputs.release-archive }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ inputs.release-commit && format('release-{0}', inputs.release-commit) || github.ref }}
+  group: verify-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,7 +24,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ inputs.release-commit || github.sha }}
       - name: Check documentation links and generated-file policy
         run: python3 scripts/check_repository.py
       - name: Check shell script syntax
@@ -48,14 +33,9 @@ jobs:
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          RELEASE_COMMIT: ${{ inputs.release-commit }}
         run: |
           application=false
-          if [[ -n "$RELEASE_COMMIT" ]]; then
-            test "$(git rev-parse HEAD)" = "$RELEASE_COMMIT"
-            git merge-base --is-ancestor "$RELEASE_COMMIT" origin/main
-            application=true
-          elif [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
             application=true
           else
             git diff --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/lorebound-changed-files"
@@ -81,15 +61,10 @@ jobs:
       CGO_ENABLED: '0'
       GOTOOLCHAIN: local
       LOREBOUND_ARTIFACT_DIR: /tmp/lorebound-artifacts
-    outputs:
-      release-artifact: ${{ steps.archive.outputs.artifact-id }}
-      release-archive: ${{ steps.package.outputs.archive }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          ref: ${{ inputs.release-commit || github.sha }}
-          fetch-depth: ${{ inputs.release-commit && 2 || 1 }}
       - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
         with:
           go-version-file: go.mod
@@ -120,21 +95,6 @@ jobs:
       - name: Real browser, host restrictions and restart persistence
         timeout-minutes: 5
         run: bash scripts/verify-host.sh
-      - name: Package the verified Linux host
-        if: inputs.release-commit != ''
-        id: package
-        run: |
-          archive=$(bash scripts/package-release.sh "$RUNNER_TEMP/release")
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
-      - name: Retain the release archive
-        if: inputs.release-commit != ''
-        id: archive
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: release-archive-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/release/${{ steps.package.outputs.archive }}
-          if-no-files-found: error
-          retention-days: 7
       - name: Retain browser captures and failure diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
