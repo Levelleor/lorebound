@@ -33,6 +33,15 @@ Add missing gates with `agentctl verify add NAME -- COMMAND`. Never remove or we
 
 For model testing, use llama-cpp with `$HOME/ai-models/Qwen3-4B-Q4_K_M.gguf`. Keep the configured context size below 37,000 tokens to avoid exhausting memory.
 
+## Commit messages
+
+Lorebound follows [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/). Use `type(scope): description` for commit subjects, including squash commits. The scope is optional.
+
+- Use `feat` for new features and `fix` for bug fixes. Other common types include `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, and `chore`.
+- Mark a breaking change with `!` before the colon (for example, `feat(api)!: require a profile ID`) or a `BREAKING CHANGE: <description>` footer.
+
+The GitHub Actions release workflow calculates versions using `.release-it.json` and `scripts/release-version.sh`. Commit-based version recommendations are supported by the optional [`@release-it/conventional-changelog` plugin](https://github.com/release-it/conventional-changelog).
+
 ## Repository conventions
 
 - Use `scripts/` for executable build, launch and verification helpers. `scripts/verify-host.sh` runs host request checks and invokes the browser suite.

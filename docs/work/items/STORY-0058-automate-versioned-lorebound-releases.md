@@ -1,7 +1,7 @@
 ---
 id: STORY-0058
 type: story
-status: implemented
+status: completed
 created_at: 2026-12-06
 parent: PRD-0054
 depends_on:
@@ -36,3 +36,6 @@ Release Please is limited to release PR proposals. GitHub Release publication ru
 
 ### N002
 The owner replaced Release Please with release-it and a promotion PR. A single main push workflow runs Verify, calculates the version, smoke-tests the extracted archive and publishes. The promotion file pins the candidate tag for the stable release.
+
+### N003
+The owner approved closure on 2026-12-06 after [PR #39](https://github.com/Levelleor/lorebound/pull/39) merged to `main` as `6099a7b`. The [first Release run](https://github.com/Levelleor/lorebound/actions/runs/47727012478) passed repository and application checks, smoke-tested the extracted Linux x86-64 archive, and published that archive as [v0.1.0-rc.1](https://github.com/Levelleor/lorebound/releases/tag/v0.1.0-rc.1). The run verified initial candidate publication. The verification plan also covers later candidates, stable promotion, failure gating, retries, and tag conflicts.
