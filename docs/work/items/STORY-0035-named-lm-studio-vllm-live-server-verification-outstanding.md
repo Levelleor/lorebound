@@ -8,6 +8,8 @@ depends_on:
 priority: 3
 related: []
 blocked: true
+blocked_reason: Live browser verification requires configured LM Studio and vLLM servers with
+  loaded models and access from the Lorebound browser origin.
 ---
 
 # Named LM Studio/vLLM: live-server verification outstanding
@@ -29,7 +31,3 @@ Track this open gap without changing the merged status of the bounded slice.
 | Source / evidence | [DEV-004F scope/coverage/limits](STORY-0029-named-lm-studio-and-vllm-story-connections.md); [server definitions](../../../frontend/src/lib/modelServers.ts); [shared browser model API](../../../frontend/src/lib/models.ts); [named browser fixture](../../../frontend/tests/integration/models/named-servers.test.mjs). [Application CI](https://github.com/Levelleor/lorebound/actions/runs/43661108182) PASS; [PR #26](https://github.com/Levelleor/lorebound/pull/26) owns independent review/readiness, without live-server certification. |
 | Resolution | After an authorised focused live check for each server, record the exercised version/model/browser, discovery/manual entry, completed/SSE, Stop and explicit acceptance/reload, fix mismatches and retain remaining configuration limits. |
 | Dependencies / boundary | Requires separately configured available servers/models and browser access. No installation, server reconfiguration, credential workaround or mandatory live-AI CI/merge gate follows from this entry. |
-
-## Risks and blockers
-
-No live LM Studio/vLLM checks recorded; requires separately authorized checks with available configured servers.

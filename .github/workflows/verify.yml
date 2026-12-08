@@ -3,6 +3,11 @@ name: Verify
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      browser_captures:
+        description: Retain browser screenshots for visual review
+        type: boolean
+        default: false
   workflow_call:
 
 permissions:
@@ -93,10 +98,15 @@ jobs:
         working-directory: frontend
         run: npx --no-install playwright install --with-deps firefox chromium
       - name: Real browser, host restrictions and restart persistence
+        id: browser
         timeout-minutes: 5
         run: bash scripts/verify-host.sh
-      - name: Retain browser captures and failure diagnostics
-        if: always()
+      - name: Upload requested browser captures or failure diagnostics
+        if: >-
+          ${{ !cancelled() &&
+              ((failure() && steps.browser.conclusion == 'failure') ||
+               (github.event_name == 'workflow_dispatch' && inputs.browser_captures)) }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: browser-diagnostics-${{ github.run_attempt }}
@@ -104,4 +114,4 @@ jobs:
             ${{ env.LOREBOUND_ARTIFACT_DIR }}/*.png
             ${{ env.LOREBOUND_ARTIFACT_DIR }}/*.log
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 2

@@ -8,6 +8,9 @@ depends_on:
 priority: 3
 related: []
 blocked: true
+blocked_reason: Requires grounded Story interpretation and owning entity and world reducers
+  for nonempty typed effects, including atomic persistence and deterministic
+  replay.
 ---
 
 # Story turns: tracked world effects remain unsupported
@@ -29,7 +32,3 @@ Track this open gap without changing the merged status of the bounded slice.
 | Source / evidence | [DEV-002C bounded scope](STORY-0013-story-loop-integration-and-parent-verification.md); [DEV-003 remaining dependency audit](https://github.com/Levelleor/lorebound/blob/84f151c8cdee3178cf6fc123eb7ca7614be4a28e/planning/development/requirements/DEV-003.md#remaining-scope-audit--2026-11-08); [proposal construction](../../../frontend/src/lib/coordinator.ts); [reconstruction boundary](../../../frontend/src/lib/story.ts); [feature coverage](../../product/PRD-0001-lorebound-product-and-delivery-roadmap.md). |
 | Resolution | Implement and verify accepted typed effects with their owning subsystems, stable identity, atomic persistence and deterministic reconstruction, then extend affected history/edit/Undo/Fork coverage to those supported effects. Existing zero-effects checks alone cannot close this gap. |
 | Dependencies / boundary | Requires separately authorised interpretation and entity/world subsystem slices. **B9-D12 spatial migration remains DEFERRED — NO WORK.** No new effect type, migration or development child is authorised by this entry. |
-
-## Risks and blockers
-
-Nonempty effects require separately authorized typed interpretation and entity/world subsystem work.

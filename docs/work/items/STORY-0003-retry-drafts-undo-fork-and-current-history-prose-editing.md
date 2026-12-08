@@ -17,6 +17,9 @@ related:
 - STORY-0034
 - NOTE-0003
 blocked: true
+blocked_reason: Whole-passage split, merge, move, and deletion still need a passage identity
+  decision. History edits, Undo, and Fork with tracked effects need supported
+  typed world events and their owning subsystems.
 ---
 
 # Retry, drafts, Undo/Fork and current-history prose editing
@@ -39,9 +42,6 @@ Primary coverage: IDEA-0003, IDEA-0004, IDEA-0005, IDEA-0041, IDEA-0042, IDEA-00
 
 Use the owning accepted requirements and their objective criteria when a bounded scope is selected. This broad queue entry has no separate full acceptance contract.
 
-## Risks and blockers
-
-Partially delivered; no further bounded zero-effects child identified. Remaining passage identity/cross-passage decisions or nonempty world/module integration must be resolved before authorizing a new child.
 ## Verified scope and limits
 
 Retry, draft persistence, Fork, committed Undo, accepted passage editing and bounded same-tab recovery are delivered through ten scoped children. Custom composer history was removed by PR #15; session-local passage editor Undo/Redo remains. Identity/cross-passage editing, nonempty effects and broader reconstruction require decisions or dependent systems.

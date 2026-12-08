@@ -15,6 +15,9 @@ related:
 - PRD-0035
 - PRD-0065
 blocked: true
+blocked_reason: Requires supported typed entity events and replay for tracked character,
+  status, and inventory state. The current Story turn path only supports empty
+  event lists.
 ---
 
 # Universal characters, Playing As, status, anatomy, items and equipment
@@ -40,7 +43,3 @@ Use the owning accepted requirements and their objective criteria when a bounded
 ## Verification plan and evidence
 
 No implementation or verification was recorded for this queued roadmap item.
-
-## Risks and blockers
-
-Needs supported typed entity events. The current zero-effects Story path cannot provide this foundation.

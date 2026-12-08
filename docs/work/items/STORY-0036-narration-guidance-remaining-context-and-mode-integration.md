@@ -12,6 +12,9 @@ related:
 - STORY-0008
 - STORY-0009
 blocked: true
+blocked_reason: Local Story already has global and adventure author notes, context budgeting,
+  and omission inspection. Remaining integration depends on scene-scoped notes,
+  scenario-template directions, and the applicable future narration modes.
 ---
 
 # Narration guidance: remaining context and mode integration
@@ -27,13 +30,9 @@ Track this open gap without changing the merged status of the bounded slice.
 | Field | Detail |
 | --- | --- |
 | Status / gap | **OPEN — integration**; DEV-004G has approved conditional closure in [PR #27](https://github.com/Levelleor/lorebound/pull/27); this integration gap stays open after confirmed checked merge. |
-| Implemented | Current adventure style controls/custom instructions, future-only guidance for existing local Story Generate/Retry, separate revision/epoch-fenced metadata and requested-guidance inspection. Fork copies current saved settings independently. |
-| Unfinished | Persistent global/adventure/scene author-note layers, scenario-template starting directions, measured context-budget/omission inspection and future narration modes are not integrated. Model adherence is best-effort and context capacity is unknown. |
-| Practical effect | Current supported Story narration sends selected style guidance in full. It adds no author-note manager, style presets, token-capacity guarantee or automatic rewrite of accepted prose. Simulation ignores style. |
+| Implemented | Local Story Generate/Retry uses current adventure style and instructions, persistent global and per-adventure author notes, context budgeting, and omission inspection. Fork copies the current adventure settings independently. [Adventure notes](STORY-0039-per-adventure-author-notes-in-story-narration-guidance.md), [global notes](STORY-0053-use-global-author-notes-in-local-story-narration.md), [context preview](STORY-0042-preview-the-next-story-prompt-in-the-context-sidebar.md), [context budgeting](STORY-0043-fit-local-story-prompts-to-the-model-context-window.md). |
+| Unfinished | Scene-scoped author notes, scenario-template starting directions, and guidance integration for future narration modes remain open. |
+| Practical effect | The notes and style settings guide future local Story requests. Players can inspect which sections fit the context budget. Model adherence remains best-effort. |
 | Source / evidence | [DEV-004G requirements/limits](STORY-0030-current-adventure-narration-settings.md); [prompt assembly](../../../frontend/src/lib/narration.ts); [composer settings shelf](../../../frontend/src/lib/NarrationSettings.svelte); [browser contracts](../../../frontend/tests/integration/context/narration/settings.test.mjs). The primary PR owns current CI/actual-capture readiness and user-review disposition. |
-| Resolution | Separately authorise and verify owning context/author-note/template/mode slices, integrate their inputs in the accepted deterministic order and preserve future-only behavior. Do not infer whole-IDEA completion from the current controls. |
-| Dependencies / boundary | IDEA-0010/0024/0025 and DEV-005/008/009; later provider/mode integration. No automatic next child or change to staged/unaccepted ideas and B9-D12 deferral. |
-
-## Risks and blockers
-
-Depends on accepted context budget, author-note, template and later mode slices.
+| Resolution | Integrate applicable scene notes and template directions in a predictable order as their owning slices ship. Verify omission reporting and future-only behavior in each supported narration mode. |
+| Dependencies / boundary | Scene-note applicability, scenario-template support, and the relevant future narration mode slices. [Narration requirements](../../product/PRD-0011-narration-style-and-perspective-controls.md), [author-note requirements](../../product/PRD-0026-author-notes-and-persistent-story-instructions.md). |

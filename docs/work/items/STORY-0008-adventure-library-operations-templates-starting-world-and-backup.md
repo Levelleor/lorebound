@@ -13,6 +13,9 @@ related:
 - PRD-0067
 - STORY-0003
 blocked: true
+blocked_reason: Library operations still need verification of the history and storage
+  contracts each operation uses. Backup and restore require an exclusive Go
+  write fence, and restore must invalidate stale library sessions.
 ---
 
 # Adventure library operations, templates, starting world and backup/restore
@@ -38,7 +41,3 @@ Use the owning accepted requirements and their objective criteria when a bounded
 ## Verification plan and evidence
 
 No implementation or verification was recorded for this queued roadmap item.
-
-## Risks and blockers
-
-Needs applicable DEV-003 history and storage safety, not closure of the entire history workstream. Verify library epoch/restore and the relevant history contracts before proceeding.

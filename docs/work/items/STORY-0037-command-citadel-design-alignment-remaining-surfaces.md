@@ -13,6 +13,8 @@ related:
 - STORY-0009
 - ADR-0122
 blocked: true
+blocked_reason: The owner requested that remaining design gaps be recorded for future work.
+  Resuming requires approval of a bounded follow-up for the relevant surface.
 ---
 
 # Command Citadel design alignment: remaining surfaces
@@ -37,12 +39,8 @@ Track this open gap without changing the merged status of the bounded slice.
 
 | Remaining design area | Observed gap / later disposition |
 | --- | --- |
-| Appearance and fonts | `SettingsDialog` offers Dark/Bright/Midnight, density, ink, font alternatives and 15–28px size/preview/reset. Current app has no appearance selector; only Dark/Bright styling and the default bundled families are exercised. The shared hard-coded dark radial backdrop also leaves a brown-gray patch in Bright and reduces supporting-text contrast; make the gradient theme-aware in the later appearance pass. Deliver supported preferences under DEV-009/IDEA-0062; bundle Literata/Atkinson with licenses when that slice needs them. |
+| Appearance and fonts | `SettingsDialog` offers Dark/Bright/Midnight, density, ink, font alternatives and 15–28px size/preview/reset. The current app has Dark/Bright styling and default bundled fonts. The player-facing Dark/Bright selector is deferred. The original review flagged a brown-gray patch and reduced supporting-text contrast from the dark radial backdrop in Bright. Make the gradient theme-aware in the appearance pass. Deliver supported preferences under DEV-009/IDEA-0062 and bundle Literata/Atkinson with licenses when that slice needs them. [Appearance selector follow-up](STORY-0057-add-a-dark-and-bright-appearance-setting.md). |
 | Header and navigation | Reference has outline book/settings/location icons, a compact outlined settings button and responsive breadcrumbs. Current header uses text glyphs, a Models action and no tracked location. Align existing header controls in a later cosmetic slice; breadcrumbs require real location ownership, never sample data. |
-| World rail | Reference has sticky icon-over-label tabs and compact Scene/Items/Lore/Context contents. Current rail is a truthful static empty-world placeholder with text tab labels. Cosmetic rail alignment belongs with supported tab behavior; character, inventory, Lorebook and measured token widgets depend on DEV-005/006/007 and remain absent. |
+| World rail | The reference has sticky icon-over-label tabs and compact Scene/Items/Lore/Context contents. The current app has a Context sidebar with a prompt breakdown and a separate Lorebook drawer. Character, inventory, and location rows still need their owning features. [Context sidebar](STORY-0042-preview-the-next-story-prompt-in-the-context-sidebar.md), [Lorebook](STORY-0040-manual-lorebook-entries-and-story-context-selection.md). |
 | Library and dialogs | Library has no complete equivalent in the demo; model forms have richer real validation/recovery requirements than its stub. Review spacing, title sizes, icon use, focus, disabled states and native controls when those surfaces are selected. Keep actual security/metadata semantics. |
 | Story states and accessibility | This slice covers current Story/narration geometry, typography and captures. Later comprehensive review still needs high zoom, screen readers, long/localised labels, touch keyboards, additional platforms and supported world-event chips. Keep explicit Accept/Edit/Undo/Fork/recovery; do not copy demo auto-accept or immediate canonical editing. |
-
-## Risks and blockers
-
-Remaining visual review/fixes were logged, not launched. Requires a separately authorized bounded owning-feature slice.

@@ -19,6 +19,8 @@ related:
 - STORY-0036
 - NOTE-0003
 blocked: true
+blocked_reason: The model roadmap needs a separately authorized audit to select one bounded
+  follow-up after the local Story work through STORY-0031.
 ---
 
 # Direct browser cloud/local models, profiles, streaming, pipelines and interpretation
@@ -44,7 +46,3 @@ Use the owning accepted requirements and their objective criteria when a bounded
 ## Verification plan and evidence
 
 No implementation or verification was recorded for this queued roadmap item.
-
-## Risks and blockers
-
-Partially delivered through the confirmed PR #28 merge. First follow-up is an audit to select one bounded child, but a separate user launch is required. Do not auto-claim this parent.

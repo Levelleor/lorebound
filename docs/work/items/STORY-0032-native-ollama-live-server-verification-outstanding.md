@@ -8,6 +8,8 @@ depends_on:
 priority: 3
 related: []
 blocked: true
+blocked_reason: Live browser verification requires a configured Ollama server with a loaded
+  model and access from the Lorebound browser origin.
 ---
 
 # Native Ollama: live-server verification outstanding
@@ -29,7 +31,3 @@ Track this open gap without changing the merged status of the bounded slice.
 | Source / evidence | [DEV-004E requirements and limits](STORY-0028-native-ollama-story-connections.md); [native adapter](../../../frontend/src/lib/ollama.ts); [browser protocol fixture](../../../frontend/tests/integration/models/ollama.test.mjs); [passing simulated-provider application CI](https://github.com/Levelleor/lorebound/actions/runs/43651970773). Firefox transport and Go/SQLite in that CI are real. |
 | Resolution | After an authorised focused live check, record the actual Ollama/server/model/browser configuration, exercised completed/streamed requests, cancellation, explicit acceptance/reload and remaining limits in the owning task/PR; fix any discovered mismatch. A result establishes only that exercised configuration. |
 | Dependencies / boundary | Requires an available configured Ollama installation/model and permitted browser origin. No model installation or live test is launched by this entry. This records a verification gap without adding a mandatory live-AI CI or merge gate to DEV-004E. |
-
-## Risks and blockers
-
-No installed live Ollama configuration has been exercised; a separately authorized focused check against an available configured server/model is required.
