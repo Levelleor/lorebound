@@ -1,5 +1,5 @@
 import { schemaVersion, type CommitRequest } from './library.ts';
-import { isID, isObject, readDocument, readTurns, replayStoryEffects } from './story.ts';
+import { isID, isObject, readDocument, readStoryEvent, readTurns, replayStoryEffects } from './story.ts';
 
 export interface SaveRecovery
 {
@@ -29,6 +29,12 @@ function readRequest(value: unknown, adventureId: string): CommitRequest
   {
     keys.push('turnId');
     if (!isID(value.turnId)) return invalid();
+  }
+  else if (value.kind === 'record_latest_story_items')
+  {
+    keys.push('turnId', 'events');
+    if (!isID(value.turnId) || !Array.isArray(value.events) || !value.events.length || value.events.length > 48
+      || !value.events.every(event => readStoryEvent(event)?.source.turnId === value.turnId)) return invalid();
   }
   else if (value.kind === 'edit_authored_passage' || value.kind === 'edit_generated_passage')
   {

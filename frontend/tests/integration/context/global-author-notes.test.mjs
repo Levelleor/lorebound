@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
 import { callLibrary, createAdventure, openLibrary } from '../support/library.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const inspect = async page =>
@@ -20,7 +20,9 @@ test('Global author notes apply across adventures, refresh across tabs and are r
   {
     allowModelOrigin(response, base);
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
-    requests.push(JSON.parse(await readRequestText(request)));
+    const body = JSON.parse(await readRequestText(request));
+    if (replyWithNoItemChanges(body, response)) return;
+    requests.push(body);
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'The lantern lights.' }, finish_reason: 'stop' }] }));
   });

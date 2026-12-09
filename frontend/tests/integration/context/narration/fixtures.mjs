@@ -1,6 +1,6 @@
 import { browserFixture } from '../../support/browser.mjs';
 import { callLibrary, createAdventure } from '../../support/library.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../../support/model-server.mjs';
 
 export async function openNarration(t, browserType)
 {
@@ -16,6 +16,7 @@ export async function openNarration(t, browserType)
       return;
     }
     const body = JSON.parse(await readRequestText(request));
+    if (replyWithNoItemChanges(body, response)) return;
     requests.push(body);
     if (body.stream)
     {

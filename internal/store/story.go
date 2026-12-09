@@ -40,17 +40,18 @@ type Turn struct {
 	Events []json.RawMessage `json:"events"`
 }
 type CommitRequest struct {
-	SchemaVersion   int       `json:"schemaVersion"`
-	Epoch           string    `json:"epoch"`
-	OperationID     string    `json:"operationId"`
-	AdventureID     string    `json:"adventureId"`
-	ExpectedVersion int64     `json:"expectedVersion"`
-	Kind            string    `json:"kind"`
-	Turn            Turn      `json:"turn,omitzero"`
-	TurnID          string    `json:"turnId,omitempty"`
-	PassageID       string    `json:"passageId,omitempty"`
-	Body            *Document `json:"body,omitempty"`
-	Later           string    `json:"later,omitempty"`
+	SchemaVersion   int               `json:"schemaVersion"`
+	Epoch           string            `json:"epoch"`
+	OperationID     string            `json:"operationId"`
+	AdventureID     string            `json:"adventureId"`
+	ExpectedVersion int64             `json:"expectedVersion"`
+	Kind            string            `json:"kind"`
+	Turn            Turn              `json:"turn,omitzero"`
+	TurnID          string            `json:"turnId,omitempty"`
+	PassageID       string            `json:"passageId,omitempty"`
+	Body            *Document         `json:"body,omitempty"`
+	Later           string            `json:"later,omitempty"`
+	Events          []json.RawMessage `json:"events,omitempty"`
 }
 type CommitResult struct {
 	SchemaVersion int    `json:"schemaVersion"`
@@ -101,6 +102,8 @@ func (r *CommitRequest) UnmarshalJSON(data []byte) error {
 		required = append(required, "turn")
 	case "undo_story_turn":
 		required = append(required, "turnId")
+	case "record_latest_story_items":
+		required = append(required, "turnId", "events")
 	case "edit_generated_passage", "edit_authored_passage":
 		required = append(required, "turnId", "passageId", "body", "later")
 	default:
@@ -294,17 +297,27 @@ func (s *Store) commit(ctx context.Context, req CommitRequest, failBeforeReceipt
 	if req.Kind != "edit_generated_passage" && req.Kind != "edit_authored_passage" && (req.PassageID != "" || req.Body != nil || req.Later != "") {
 		return CommitResult{}, ErrInvalidRequest
 	}
+	if req.Kind != "append_story_turn" && (req.Turn.SchemaVersion != 0 || req.Turn.ID != "" || req.Turn.Order != 0 || req.Turn.Passages != nil || req.Turn.Events != nil) {
+		return CommitResult{}, ErrInvalidRequest
+	}
+	if req.Kind != "record_latest_story_items" && req.Events != nil {
+		return CommitResult{}, ErrInvalidRequest
+	}
 	switch req.Kind {
 	case "append_story_turn":
 		if !validTurn(req.Turn) || len(req.Turn.Passages) != 2 || req.TurnID != "" {
 			return CommitResult{}, ErrInvalidRequest
 		}
 	case "undo_story_turn":
-		if !identifier.MatchString(req.TurnID) || req.Turn.SchemaVersion != 0 || req.Turn.ID != "" || req.Turn.Order != 0 || req.Turn.Passages != nil || req.Turn.Events != nil {
+		if !identifier.MatchString(req.TurnID) {
+			return CommitResult{}, ErrInvalidRequest
+		}
+	case "record_latest_story_items":
+		if !identifier.MatchString(req.TurnID) || len(req.Events) == 0 || len(req.Events) > 48 {
 			return CommitResult{}, ErrInvalidRequest
 		}
 	case "edit_generated_passage", "edit_authored_passage":
-		if !identifier.MatchString(req.TurnID) || !identifier.MatchString(req.PassageID) || req.Body == nil || !validDocument(*req.Body) || (req.Later != "keep" && req.Later != "truncate") || req.Turn.SchemaVersion != 0 || req.Turn.ID != "" || req.Turn.Order != 0 || req.Turn.Passages != nil || req.Turn.Events != nil {
+		if !identifier.MatchString(req.TurnID) || !identifier.MatchString(req.PassageID) || req.Body == nil || !validDocument(*req.Body) || (req.Later != "keep" && req.Later != "truncate") {
 			return CommitResult{}, ErrInvalidRequest
 		}
 	default:
@@ -380,6 +393,10 @@ func (s *Store) commit(ctx context.Context, req CommitRequest, failBeforeReceipt
 			return CommitResult{}, ErrInvalidRequest
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM turns WHERE adventure_id=? AND id=?`, req.AdventureID, req.TurnID); err != nil {
+			return CommitResult{}, err
+		}
+	} else if req.Kind == "record_latest_story_items" {
+		if err = recordLatestStoryItems(ctx, tx, req, snapshot); err != nil {
 			return CommitResult{}, err
 		}
 	} else {

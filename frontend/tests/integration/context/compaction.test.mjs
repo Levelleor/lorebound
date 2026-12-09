@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 test('Accepted history is compacted and retained with its provenance', async t =>
 {
@@ -14,6 +14,7 @@ test('Accepted history is compacted and retained with its provenance', async t =
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
     const body = JSON.parse(requestText);
+    if (replyWithNoItemChanges(body, response)) return;
     const compaction = body.messages[0].content.startsWith('Summarize the source fiction');
     calls.push({ compaction, body });
     response.writeHead(200, { 'Content-Type': 'application/json' });

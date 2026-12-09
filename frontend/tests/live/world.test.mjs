@@ -1,43 +1,57 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import { reconstruct } from '../../src/lib/story.ts';
 import { startQwen } from './support/qwen.mjs';
-import { acceptLiveStory } from './support/story.mjs';
+import { openLiveStory } from './support/story.mjs';
 
-describe('Live Qwen Story world tracking', () =>
+function heldItem(snapshot, name, holder)
+{
+  const { inventory } = reconstruct(snapshot);
+  assert.equal(inventory?.size, 1, 'Expected exactly one tracked item');
+  const [item] = inventory.values();
+  assert.equal(item.name.toLowerCase(), name.toLowerCase());
+  assert.deepEqual(item.placement, { kind: 'character', id: `character-${createHash('sha256').update(holder.toLowerCase()).digest('hex')}` });
+  return item.id;
+}
+
+describe('Live Qwen Story item tracking', () =>
 {
   let provider;
   before(async () => { provider = await startQwen(); });
   after(async () => { await provider?.stop(); });
 
-  test('Accepting a pickup adds the Brass Compass to inventory', async t =>
+  test('Qwen discovers a generated Brass Compass pickup and an authored handoff', async t =>
   {
-    const itemName = 'Brass Compass';
-    const { page, snapshot } = await acceptLiveStory(t, provider, {
-      title: 'The compass under the lamp',
-      input: `Mara picks up the ${itemName} from the desk and keeps it in her hand. Continue in one short sentence. Keep the compass with Mara.`
-    });
-    const { inventory } = reconstruct(snapshot);
-    const matches = [...(inventory?.values() ?? [])].filter(item => item.name?.toLowerCase() === itemName.toLowerCase());
-    assert.equal(matches.length, 1, `Expected one tracked ${itemName} after accepting and reopening the Story turn`);
-    assert.equal(matches[0].placement.kind, 'character', 'The compass should be held by a character');
-    const items = page.getByRole('tab', { name: 'Items', exact: true });
-    assert.ok(await items.isEnabled(), 'The Items tab should open when the adventure has a tracked item');
-    await items.click();
-    await page.getByRole('tabpanel', { name: 'Items', exact: true }).getByText(itemName, { exact: true }).waitFor();
+    const story = await openLiveStory(t, provider, 'The compass under the lamp');
+    const first = await story.accept('The Brass Compass lies on the desk in front of Mara. Continue in one short sentence in which Mara picks up the Brass Compass and holds it.');
+    const itemId = heldItem(first, 'Brass Compass', 'Mara');
+    const pickup = first.turns[0];
+    assert.deepEqual(pickup.events.map(event => [event.type, event.source.passageId, event.source.origin]), [
+      ['item_named', pickup.passages[1].id, 'generated'], ['item_placed', pickup.passages[1].id, 'generated']
+    ]);
+
+    const second = await story.accept('Mara hands the compass to Ivo. He keeps it. Continue in one short sentence about the rain outside.');
+    assert.equal(heldItem(second, 'Brass Compass', 'Ivo'), itemId);
+    const handoff = second.turns[1];
+    assert.deepEqual(handoff.events.map(event => [event.type, event.source.passageId, event.source.origin]), [
+      ['item_placed', handoff.passages[0].id, 'authored']
+    ]);
+    assert.equal(heldItem(await story.reopen(), 'Brass Compass', 'Ivo'), itemId);
+
+    await story.page.getByRole('button', { name: 'Undo turn 2', exact: true }).click();
+    await story.page.getByRole('button', { name: 'Confirm Undo', exact: true }).click();
+    await story.page.getByText('✓ Saved', { exact: true }).waitFor();
+    assert.equal(heldItem(await story.reopen(), 'Brass Compass', 'Mara'), itemId);
   });
 
-  test('Accepting an arrival adds the Lantern Observatory to the map', async t =>
+  test('Qwen tracks an authored pickup and skips mentions, intentions and failed attempts', async t =>
   {
-    const locationName = 'Lantern Observatory';
-    const { page } = await acceptLiveStory(t, provider, {
-      title: 'Arrival at the observatory',
-      input: `Mara arrives at the ${locationName}, a building on the ridge. She steps inside. Continue in one short sentence without leaving the observatory.`
-    });
-    const mapName = /^(Open )?(World )?Map$/i;
-    const map = page.getByRole('button', { name: mapName }).or(page.getByRole('link', { name: mapName })).or(page.getByRole('tab', { name: mapName }));
-    assert.ok(await map.isVisible(), 'A player should be able to open the map after accepting and reopening the arrival turn');
-    await map.click();
-    await page.getByRole('region', { name: /^(World )?Map$/i }).getByText(locationName, { exact: true }).waitFor();
+    const story = await openLiveStory(t, provider, 'The cabinet');
+    const saved = await story.accept('Mara picks up the Ivory Token and slips it in her pocket. She sees the Silver Key and plans to take it tomorrow. Ivo reaches for the Amber Seal, but the cabinet locks before he touches it. Continue in one short sentence about the light in the room.');
+    heldItem(saved, 'Ivory Token', 'Mara');
+    assert.equal(saved.turns[0].events.length, 2);
+    assert.ok(saved.turns[0].events.every(event => event.source.origin === 'authored'));
+    assert.equal(await story.page.getByRole('button', { name: /couldn.t identify the items/i }).count(), 0);
   });
 });

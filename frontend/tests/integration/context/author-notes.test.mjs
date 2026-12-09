@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 // Provider replies and lost service replies are simulated; browser/Go/SQLite are real.
 test('Author notes persist per adventure and reach the next generation', async t =>
@@ -13,7 +13,9 @@ test('Author notes persist per adventure and reach the next generation', async t
     allowModelOrigin(response, base);
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
-    requests.push(JSON.parse(requestText));
+    const body = JSON.parse(requestText);
+    if (replyWithNoItemChanges(body, response)) return;
+    requests.push(body);
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'A guided continuation.' }, finish_reason: 'stop' }] }));
   });

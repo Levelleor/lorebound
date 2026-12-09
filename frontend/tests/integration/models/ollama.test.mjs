@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 // Ollama replies are simulated; browser HTTP/CORS/abort and Go/SQLite are real.
 test('Ollama discovery, generation and streaming work through the browser', async t =>
@@ -21,6 +21,7 @@ test('Ollama discovery, generation and streaming work through the browser', asyn
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
     const body = requestText ? JSON.parse(requestText) : null;
+    if (replyWithNoItemChanges(body, response, true)) return;
     requests.push({ path: request.url, method: request.method, body, headers: request.headers });
     response.setHeader('Content-Type', 'application/json');
     if (request.url === '/api/tags')

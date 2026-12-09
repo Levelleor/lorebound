@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 // Simulated compatible provider; HTTP/CORS, browser, host and SQLite are real.
 test('Local model profiles control discovery and Story narration', async t =>
@@ -19,8 +19,10 @@ test('Local model profiles control discovery and Story narration', async t =>
   const modelOrigin = await startModelServer(t, async (request, response) =>
   {
     const requestText = await readRequestText(request);
-    requests.push({ method: request.method, url: request.url, headers: request.headers, body: requestText });
     allowModelOrigin(response, behavior === 'cors' ? undefined : base, 'GET, POST, OPTIONS');
+    const body = requestText ? JSON.parse(requestText) : null;
+    if (replyWithNoItemChanges(body, response)) return;
+    requests.push({ method: request.method, url: request.url, headers: request.headers, body: requestText });
     response.setHeader('Content-Type', 'application/json');
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     if (request.url === '/v1/models')

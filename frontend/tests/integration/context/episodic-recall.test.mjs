@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 test('Episodic recall retrieves relevant accepted passages for Story', async t =>
 {
@@ -12,7 +12,9 @@ test('Episodic recall retrieves relevant accepted passages for Story', async t =
     allowModelOrigin(response, base);
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
-    requests.push(JSON.parse(requestText));
+    const body = JSON.parse(requestText);
+    if (replyWithNoItemChanges(body, response)) return;
+    requests.push(body);
     response.writeHead(200, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify({
       choices: [{ message: { role: 'assistant', content: 'You look around the inn.' }, finish_reason: 'stop' }]

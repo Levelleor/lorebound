@@ -1,16 +1,18 @@
 import { readCommitResult, readSnapshot, schemaVersion, type CommitRequest, type CommitResult, type EditRequest, type Library, type Snapshot } from './library.ts';
-import { acceptedPromptHistory, documentToText, plainTextToDocument, readStoryEvent, reconstruct, type Projection, type Turn } from './story.ts';
+import { acceptedPromptHistory, documentToText, plainTextToDocument, readStoryEvent, reconstruct, replayStoryEffects, type Projection, type Turn } from './story.ts';
 import { TextDraft, type DraftStatus, type DraftStorage } from './draft.ts';
 import { TextHistory, type TextSelection } from './textHistory.ts';
 import type { SaveRecovery } from './saveRecovery.ts';
 import type { DiagnosticsObserver, GenerationDiagnostics } from './generationDiagnostics.ts';
+import { interpretStoryItems, type ItemInterpreter } from './storyItems.ts';
 
 export interface GenerationInput
 {
   input: string;
   history: string[];
 }
-export type Generator = (request: GenerationInput, signal: AbortSignal, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver) => Promise<string>;
+export type GenerationOutput = string | { text: string; interpretItems: ItemInterpreter };
+export type Generator = (request: GenerationInput, signal: AbortSignal, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver) => Promise<GenerationOutput>;
 export interface StoryStorage
 {
   commit(request: CommitRequest): Promise<CommitResult>;
@@ -25,6 +27,8 @@ export interface CoordinatorState
   recovery: { summary: string; text: string } | null;
   edit: { turnId: string; passageId: string; order: number; source: 'authored' | 'generated'; text: string; draftStatus: DraftStatus; draftError: string; canUndo: boolean; canRedo: boolean; composing: boolean } | null;
   candidate: Turn | null;
+  checkingItems: boolean;
+  itemFailure: { turnId: string; retrying: boolean } | null;
   preview: string;
   diagnostics: GenerationDiagnostics | null;
   undoTurn: { id: string; order: number } | null;
@@ -107,6 +111,11 @@ function assertRecoveredSave(snapshot: Snapshot, request: CommitRequest): void
   {
     applied = !snapshot.turns.some(turn => turn.id === request.turnId);
   }
+  else if (request.kind === 'record_latest_story_items')
+  {
+    const latest = snapshot.turns.at(-1);
+    applied = latest?.id === request.turnId && JSON.stringify(latest.events) === JSON.stringify(request.events);
+  }
   else
   {
     const turn = snapshot.turns.find(turn => turn.id === request.turnId);
@@ -129,6 +138,9 @@ export class StoryCoordinator
   private sequence = 0;
   private disposed = false;
   private abort: AbortController | null = null;
+  private candidateItemFailure: ItemInterpreter | null = null;
+  private failedInterpreter: ItemInterpreter | null = null;
+  private itemRetryAbort: AbortController | null = null;
   private generationStartedAt = 0;
   private pending: CommitRequest | null = null;
   private readonly recoveryStorage?: SaveRecovery;
@@ -152,6 +164,8 @@ export class StoryCoordinator
       edit: null,
       phase: projection.blocked ? 'blocked' : 'idle',
       candidate: null,
+      checkingItems: false,
+      itemFailure: null,
       preview: '',
       diagnostics: null,
       undoTurn: null,
@@ -194,9 +208,10 @@ export class StoryCoordinator
         const appended = request.kind === 'append_story_turn';
         const summary = appended ? 'Story turn acceptance'
           : request.kind === 'undo_story_turn' ? 'Committed turn Undo'
+          : request.kind === 'record_latest_story_items' ? 'Item changes'
           : `Passage edit · ${request.later === 'keep' ? 'Keep Later Turns' : 'Delete All After Point'}`;
         const text = appended ? request.turn.passages.map(passage => documentToText(passage.body)).join('\n\n')
-          : request.kind === 'undo_story_turn' ? '' : documentToText(request.body);
+          : 'body' in request ? documentToText(request.body) : '';
         this.update({ phase: 'uncertain', recovery: { summary, text },
           error: 'A previously confirmed save needs checking. Recover the same save before continuing; the saved story may already include it.' });
         return;
@@ -210,9 +225,21 @@ export class StoryCoordinator
     }
   }
 
-  private update(next: Partial<CoordinatorState>): void
+  private update(next: Partial<CoordinatorState>, failedInterpreter?: ItemInterpreter): void
   {
     if (this.disposed) return;
+    if (next.snapshot && (this.state.itemFailure || failedInterpreter))
+    {
+      const latest = next.snapshot.turns.at(-1);
+      if (next.snapshot.epoch !== this.state.snapshot.epoch || failedInterpreter
+        || JSON.stringify(latest) !== JSON.stringify(this.state.snapshot.turns.at(-1)))
+      {
+        this.itemRetryAbort?.abort();
+        this.itemRetryAbort = null;
+        this.failedInterpreter = failedInterpreter ?? null;
+        next.itemFailure = failedInterpreter && latest ? { turnId: latest.id, retrying: false } : null;
+      }
+    }
     this.state = { ...this.state, ...next };
     this.changed(this.state);
   }
@@ -464,8 +491,11 @@ export class StoryCoordinator
     const sequence = ++this.sequence;
     const snapshot = this.state.snapshot;
     this.abort?.abort();
-    this.abort = new AbortController();
-    this.update({ phase: 'generating', candidate: null, preview: '', diagnostics: null, error: '', notice: '', recovery: null });
+    this.itemRetryAbort?.abort();
+    const work = new AbortController();
+    this.abort = work;
+    this.candidateItemFailure = null;
+    this.update({ phase: 'generating', candidate: null, checkingItems: false, preview: '', diagnostics: null, error: '', notice: '', recovery: null });
     let authored;
     try
     {
@@ -483,10 +513,10 @@ export class StoryCoordinator
     {
       // Provider-facing input contains natural prose only, never internal IDs.
       this.generationStartedAt = performance.now();
-      const text = await this.generator({
+      const result = await this.generator({
         input: documentToText(authored),
         history: acceptedPromptHistory(this.state.projection)
-      }, this.abort.signal, preview =>
+      }, work.signal, preview =>
       {
         if (this.live(sequence) && this.state.phase === 'generating') this.update({ preview });
       }, details =>
@@ -495,6 +525,7 @@ export class StoryCoordinator
           this.update({ diagnostics: { ...structuredClone(details), status: 'running', elapsedMs: null } });
       });
       if (!this.live(sequence)) return;
+      const text = typeof result === 'string' ? result : result.text;
       const candidate: Turn = {
         schemaVersion: 1,
         id: this.newId(),
@@ -511,13 +542,31 @@ export class StoryCoordinator
         adventure: { ...snapshot.adventure, version: snapshot.adventure.version + 1 },
         turns: [...snapshot.turns, candidate]
       });
-      this.update({ phase: 'ready', candidate: frozenCopy(candidate), preview: '', diagnostics: this.finishedDiagnostics('complete') });
+      const diagnostics = this.finishedDiagnostics('complete');
+      if (typeof result !== 'string' && this.state.projection.inventory)
+      {
+        this.update({ checkingItems: true, preview: text, diagnostics });
+        try
+        {
+          const events = await interpretStoryItems(result.interpretItems, snapshot.turns, candidate, this.state.projection.inventory, this.newId, work.signal);
+          if (replayStoryEffects([...snapshot.turns, { ...candidate, events }]).unsupportedTurn !== null)
+            throw new Error('invalid_item_interpretation');
+          candidate.events = events;
+        }
+        catch
+        {
+          if (this.live(sequence)) this.candidateItemFailure = result.interpretItems;
+        }
+      }
+      if (!this.live(sequence)) return;
+      this.update({ phase: 'ready', candidate: frozenCopy(candidate), checkingItems: false, preview: '', diagnostics });
     }
     catch (cause)
     {
       if (this.live(sequence)) this.update({
         phase: 'idle',
         candidate: null,
+        checkingItems: false,
         preview: '',
         diagnostics: this.finishedDiagnostics('failed'),
         error: this.generationError(cause)
@@ -547,7 +596,8 @@ export class StoryCoordinator
     ++this.sequence;
     this.abort?.abort();
     this.abort = null;
-    this.update({ phase: 'idle', candidate: null, preview: '', diagnostics: this.finishedDiagnostics('stopped'), error: '', notice: 'Generation stopped. Uncommitted output was discarded.' });
+    this.candidateItemFailure = null;
+    this.update({ phase: 'idle', candidate: null, checkingItems: false, preview: '', diagnostics: this.finishedDiagnostics('stopped'), error: '', notice: 'Generation stopped. Uncommitted output was discarded.' });
     this.refreshIfRequested();
   }
 
@@ -566,6 +616,7 @@ export class StoryCoordinator
     }
     if (this.state.phase !== 'ready') return;
     ++this.sequence;
+    this.candidateItemFailure = null;
     this.update({ phase: 'idle', candidate: null, error: '' });
     this.refreshIfRequested();
   }
@@ -590,6 +641,48 @@ export class StoryCoordinator
   {
     if (this.state.phase !== 'uncertain' || !this.pending || this.disposed) return;
     await this.save();
+  }
+
+  async retryItems(): Promise<void>
+  {
+    const { snapshot, projection, itemFailure } = this.state;
+    const turn = snapshot.turns.at(-1);
+    const interpret = this.failedInterpreter;
+    if (!this.canRefresh || this.state.phase !== 'idle' || !itemFailure || this.itemRetryAbort || !interpret
+      || !projection.inventory || !turn || turn.id !== itemFailure.turnId || turn.events.length) return;
+
+    const work = new AbortController();
+    this.itemRetryAbort = work;
+    this.update({ itemFailure: { turnId: turn.id, retrying: true } });
+    try
+    {
+      const prefix = snapshot.turns.slice(0, -1);
+      const events = await interpretStoryItems(interpret, prefix, turn, projection.inventory, this.newId, work.signal);
+      if (this.disposed || this.state.phase !== 'idle' || this.state.refreshing || this.state.snapshot.epoch !== snapshot.epoch
+        || this.state.snapshot.adventure.version !== snapshot.adventure.version) return;
+      if (replayStoryEffects([...prefix, { ...turn, events }]).unsupportedTurn !== null) return;
+      if (!events.length)
+      {
+        this.failedInterpreter = null;
+        this.update({ itemFailure: null });
+        return;
+      }
+      this.draftFlushed = true;
+      this.pending = frozenCopy({
+        schemaVersion, epoch: snapshot.epoch, adventureId: snapshot.adventure.id, expectedVersion: snapshot.adventure.version,
+        operationId: this.newId(), kind: 'record_latest_story_items', turnId: turn.id, events
+      });
+      await this.save();
+    }
+    catch { /* The current message can be retried again. */ }
+    finally
+    {
+      if (this.itemRetryAbort === work)
+      {
+        this.itemRetryAbort = null;
+        if (this.state.itemFailure) this.update({ itemFailure: { turnId: turn.id, retrying: false } });
+      }
+    }
   }
 
   private clearPending(): boolean
@@ -644,6 +737,7 @@ export class StoryCoordinator
       const result = readCommitResult(await this.storage.commit(request));
       if (!this.live(sequence)) return;
       const appended = request.kind === 'append_story_turn';
+      const recordedItems = request.kind === 'record_latest_story_items';
       const turnId = appended ? request.turn.id : request.turnId;
       if (result.epoch !== request.epoch || result.adventureId !== request.adventureId
         || result.operationId !== request.operationId || result.turnId !== turnId
@@ -661,7 +755,8 @@ export class StoryCoordinator
         else
         {
           const expectedTurns = appended ? [...this.state.snapshot.turns, request.turn]
-            : request.kind !== 'undo_story_turn' ? editedTurns(this.state.snapshot, request)
+            : recordedItems ? this.state.snapshot.turns.map(turn => turn.id === turnId ? { ...turn, events: request.events } : turn)
+            : 'body' in request ? editedTurns(this.state.snapshot, request)
             : this.state.snapshot.turns.slice(0, -1);
           if (JSON.stringify(snapshot.turns) !== JSON.stringify(expectedTurns)) throw new Error('inconsistent_commit_read');
         }
@@ -671,7 +766,7 @@ export class StoryCoordinator
       const recovered = this.recovered;
       this.recovered = false;
       if (appended && !recovered) this.draft?.consumed();
-      if (!appended && request.kind !== 'undo_story_turn')
+      if ('body' in request)
       {
         this.editDraft?.consumed();
         this.editDraft?.dispose();
@@ -681,8 +776,11 @@ export class StoryCoordinator
       const wasRemoved = appended && !snapshot.turns.some(turn => turn.id === result.turnId);
       const notice = appended
         ? wasRemoved ? 'The original save is confirmed. Its turn was later undone; the current story is shown.' : ''
-        : request.kind !== 'undo_story_turn' ? 'Passage edit confirmed. The current saved story is shown.'
+        : recordedItems ? 'Item changes saved.'
+        : 'body' in request ? 'Passage edit confirmed. The current saved story is shown.'
         : `Undo confirmed. Continuing from ${snapshot.turns.length ? `Turn ${snapshot.turns.length}` : 'the initial beginning'}.`;
+      const failedInterpreter = appended && snapshot.adventure.version === result.version ? this.candidateItemFailure : null;
+      this.candidateItemFailure = null;
       this.update({
         snapshot: frozenCopy(snapshot),
         projection,
@@ -694,7 +792,7 @@ export class StoryCoordinator
         notice,
         phase: projection.blocked ? 'blocked' : 'idle',
         error: projection.error
-      });
+      }, failedInterpreter ?? undefined);
       if (recovered && !projection.blocked) await this.draft?.restore();
     }
     catch (cause)
@@ -808,6 +906,7 @@ export class StoryCoordinator
     this.refreshRequested = false;
     ++this.sequence;
     this.abort?.abort();
+    this.itemRetryAbort?.abort();
     this.abort = null;
     this.draft?.dispose();
     this.editDraft?.dispose();
