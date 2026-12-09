@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 // Provider prose is simulated; Firefox streaming, Go and SQLite are real.
 test('Streaming output remains provisional through completion and cancellation', async t =>
@@ -20,6 +20,7 @@ test('Streaming output remains provisional through completion and cancellation',
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
     const body = JSON.parse(requestText);
+    if (replyWithNoItemChanges(body, response)) return;
     requests.push({ body, headers: request.headers });
     const current = ++calls;
     if (!body.stream)

@@ -32,3 +32,18 @@ export function allowModelOrigin(response, origin, methods = 'POST, OPTIONS')
   response.setHeader('Access-Control-Allow-Methods', methods);
   response.setHeader('Access-Control-Allow-Headers', 'content-type');
 }
+
+export function isItemInterpretation(body)
+{
+  return body?.messages?.[0]?.content?.startsWith('You are a continuity editor') ?? false;
+}
+
+export function replyWithNoItemChanges(body, response, native = false)
+{
+  if (!isItemInterpretation(body)) return false;
+  const message = { role: 'assistant', content: '{"changes":[]}' };
+  response.setHeader('Content-Type', 'application/json');
+  response.end(JSON.stringify(native ? { message, done: true, done_reason: 'stop' }
+    : { choices: [{ message, finish_reason: 'stop' }] }));
+  return true;
+}

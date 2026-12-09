@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 // Simulated LM Studio/vLLM contracts; browser HTTP/CORS and host/SQLite are real.
 test('Named LM Studio and vLLM profiles use the compatible protocol', async t =>
@@ -20,6 +20,7 @@ test('Named LM Studio and vLLM profiles use the compatible protocol', async t =>
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
     const body = requestText ? JSON.parse(requestText) : null;
+    if (replyWithNoItemChanges(body, response)) return;
     requests.push({ url: request.url, method: request.method, body, headers: request.headers });
     response.setHeader('Content-Type', 'application/json');
     if (request.url === '/v1/models')

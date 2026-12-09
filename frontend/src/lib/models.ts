@@ -12,6 +12,7 @@ import type { LoreEntry } from './lorebook.ts';
 import type { RecallCandidates } from './episodicRecall.ts';
 import { contextSectionLabels, characterCount, estimatePromptTokens, isContextLimits, type ContextLimits } from './contextLimits.ts';
 import { validCompaction, type CompactionPlan, type CompactionSettings, type HistoryPart } from './compaction.ts';
+import type { ItemInterpreter } from './storyItems.ts';
 import { fitHistoryParts, omittedHistory, storyHistoryMessage, prepareLocalStoryPrompt, trimHistoryToTokens } from './storyPrompt.ts';
 
 export interface ModelProfile
@@ -381,6 +382,18 @@ export async function generateCompaction(profile: ModelProfile, plan: Compaction
   if (characterCount(text) >= plan.sourceCharacters || estimatePromptTokens(text) >= estimatePromptTokens(plan.messages[1].content))
     throw new ModelError('The summary did not reduce the history size.');
   return { text, usage: result.usage };
+}
+
+export function localItemInterpreter(profile: ModelProfile): ItemInterpreter
+{
+  return async (messages, signal) =>
+  {
+    const body = { model: profile.model, stream: false, messages };
+    const result = profile.kind === 'ollama'
+      ? await generateOllama(profile, { ...body, options: { num_predict: 1024, temperature: 0 } }, signal, fetch)
+      : await requestValue(profile, 'chat/completions', signal, readCompletedContinuation, { ...body, max_tokens: 1024, temperature: 0 });
+    return result.text;
+  };
 }
 
 export async function resolveModelCapacity(profile: ModelProfile, signal: AbortSignal, fetcher: typeof fetch = fetch):

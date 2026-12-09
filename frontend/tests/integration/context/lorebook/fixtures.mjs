@@ -1,6 +1,6 @@
 import { browserFixture } from '../../support/browser.mjs';
 import { callLibrary, createAdventure } from '../../support/library.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../../support/model-server.mjs';
 
 export async function openLorebook(t)
 {
@@ -13,7 +13,9 @@ export async function openLorebook(t)
     allowModelOrigin(response, base);
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
     const requestText = await readRequestText(request);
-    requests.push(JSON.parse(requestText));
+    const body = JSON.parse(requestText);
+    if (replyWithNoItemChanges(body, response)) return;
+    requests.push(body);
     const error = nextOverflow ?? (overflow ? { error: { code: 'context_length_exceeded', message: 'Fixture provider details.' } } : null);
     nextOverflow = null;
     response.writeHead(error ? 400 : 200, { 'Content-Type': 'application/json' });

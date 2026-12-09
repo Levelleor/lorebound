@@ -1,11 +1,33 @@
 package store
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"strings"
 	"unicode/utf8"
 )
+
+func recordLatestStoryItems(ctx context.Context, tx *sql.Tx, req CommitRequest, snapshot Snapshot) error {
+	if len(snapshot.Turns) == 0 {
+		return ErrInvalidRequest
+	}
+	latest := &snapshot.Turns[len(snapshot.Turns)-1]
+	if latest.ID != req.TurnID || len(latest.Events) != 0 {
+		return ErrInvalidRequest
+	}
+	latest.Events = req.Events
+	if validateHistory(snapshot) == nil {
+		return ErrInvalidRequest
+	}
+	events, err := json.Marshal(req.Events)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE turns SET events=? WHERE adventure_id=? AND id=?`, string(events), req.AdventureID, req.TurnID)
+	return err
+}
 
 const maxEventOrder = 1<<53 - 1
 

@@ -1,4 +1,4 @@
-import { isID, isObject, readTurns, type Turn, type PassageDocument } from './story.ts';
+import { isID, isObject, readTurns, type Turn, type PassageDocument, type StoryEvent } from './story.ts';
 
 export const schemaVersion = 4;
 export const baselineSchemaVersion = 1;
@@ -31,7 +31,13 @@ export interface EditRequest extends CommitBase
   body: PassageDocument;
   later: 'keep' | 'truncate';
 }
-export type CommitRequest = AppendRequest | UndoRequest | EditRequest;
+export interface RecordLatestItemsRequest extends CommitBase
+{
+  kind: 'record_latest_story_items';
+  turnId: string;
+  events: StoryEvent[];
+}
+export type CommitRequest = AppendRequest | UndoRequest | EditRequest | RecordLatestItemsRequest;
 export interface CommitResult {
   schemaVersion: number; epoch: string; adventureId: string; operationId: string;
   version: number; turnId: string; replayed: boolean;

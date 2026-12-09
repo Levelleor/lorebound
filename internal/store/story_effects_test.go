@@ -138,3 +138,62 @@ func TestStoryInventoryEffectValidationDoesNotWritePartialTurns(t *testing.T) {
 		t.Fatalf("write against malformed history: %v", err)
 	}
 }
+
+func TestRecordLatestStoryItemsFencesAndRecoversTheOriginalTurn(t *testing.T) {
+	ctx := context.Background()
+	s, _, library := createStory(t)
+	first := storyRequest(library.Epoch, "story", 0, "first")
+	second := storyRequest(library.Epoch, "story", 1, "second")
+	for _, req := range []CommitRequest{first, second} {
+		if _, err := s.Commit(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := readStory(t, s, library.Epoch, "story")
+	req := CommitRequest{SchemaVersion: SchemaVersion, Epoch: library.Epoch, AdventureID: "story", OperationID: "retry-items",
+		ExpectedVersion: 2, Kind: "record_latest_story_items", TurnID: first.Turn.ID,
+		Events: []json.RawMessage{inventoryEffect(first.Turn, 0, 1, "item_named", `{"itemId":"key","name":"Brass key"}`)}}
+	if _, err := s.Commit(ctx, req); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("an older turn could be targeted: %v", err)
+	}
+	req.TurnID = second.Turn.ID
+	if _, err := s.Commit(ctx, req); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("an event with the wrong provenance was accepted: %v", err)
+	}
+	req.Events = []json.RawMessage{inventoryEffect(second.Turn, 1, 1, "item_placed", `{"itemId":"key","placement":{"kind":"character","id":"mara"}}`)}
+	req.ExpectedVersion = 1
+	if _, err := s.Commit(ctx, req); !errors.Is(err, ErrStaleVersion) {
+		t.Fatalf("a stale version was accepted: %v", err)
+	}
+	req.ExpectedVersion = 2
+	if _, err := s.commit(ctx, req, true); err == nil {
+		t.Fatal("the injected failure did not abort the transaction")
+	}
+	if got := readStory(t, s, library.Epoch, "story"); !reflect.DeepEqual(got, before) {
+		t.Fatalf("a failed request changed the saved story: %+v", got)
+	}
+	receipt, err := s.Commit(ctx, req)
+	if err != nil || receipt.Replayed || receipt.TurnID != second.Turn.ID || receipt.Version != 3 {
+		t.Fatalf("the retry was not recorded: %+v %v", receipt, err)
+	}
+	receipt.Replayed = true
+	if recovered, err := s.Commit(ctx, req); err != nil || recovered != receipt {
+		t.Fatalf("replaying the retry did not return its receipt: %+v %v", recovered, err)
+	}
+	req.ExpectedVersion, req.OperationID = 3, "duplicate-retry"
+	if _, err := s.Commit(ctx, req); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("a replacement for existing effects was accepted: %v", err)
+	}
+	var raw string
+	if err := s.db.QueryRow(`SELECT events FROM turns WHERE adventure_id='story' AND id=?`, second.Turn.ID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if expected := "[" + string(req.Events[0]) + "]"; raw != expected {
+		t.Fatalf("stored data should contain only typed events: %s", raw)
+	}
+	before.Adventure.Version = 3
+	before.Turns[1].Events = req.Events
+	if got := readStory(t, s, library.Epoch, "story"); !reflect.DeepEqual(got, before) {
+		t.Fatalf("recording item effects changed the rest of the turn: %+v", got)
+	}
+}

@@ -53,6 +53,7 @@
   let mainHeight = 0;
   let composerBaseHeight = 0;
   let composerHeight = 0;
+  const retryItemsLabel = 'Couldn’t identify the items in this message. Click to retry.';
   $: inputLimit = Math.min(240, Math.max(80, mainHeight * .4));
   $: editTargetMissing = state?.edit && !state.snapshot.turns.some(turn => turn.passages.some(passage => passage.id === state?.edit?.passageId));
   $: editHasContinuation = state?.edit && state.snapshot.turns.some(turn => turn.id === state?.edit?.turnId && turn.passages.some(passage => passage.source === 'generated'));
@@ -373,7 +374,7 @@
       const status = forkBusy ? forkState?.phase === 'saving' ? 'Creating fork…' : 'Fork needs recovery'
         : next.phase === 'saving' ? 'Saving…'
         : next.phase === 'uncertain' ? 'Save unconfirmed'
-        : next.phase === 'generating' ? next.preview ? 'Streaming · not saved' : 'Generating…'
+        : next.phase === 'generating' ? next.checkingItems ? 'Checking for item changes…' : next.preview ? 'Streaming · not saved' : 'Generating…'
         : next.phase === 'ready' ? 'Proposed · not saved'
         : next.edit ? 'Draft edit'
         : next.refreshing ? 'Refreshing…'
@@ -385,7 +386,7 @@
         : next.draftStatus === 'unsaved' ? 'Unsaved input'
         : next.input ? 'Draft saved' : '✓ Saved';
       onUpdate({ snapshot: next.snapshot, status, locked: narrationOpen || forkBusy || next.phase === 'saving' || next.phase === 'uncertain',
-        modelLocked: narrationOpen || forkBusy || next.phase !== 'idle',
+        modelLocked: narrationOpen || forkBusy || next.phase !== 'idle' || Boolean(next.itemFailure?.retrying),
         draft: next.draftStatus === 'loading' ? null : next.input, projection: next.projection });
     };
     coordinator = new StoryCoordinator(snapshot, {
@@ -524,6 +525,14 @@
                       </button>
                     {/if}
                     {#if lastPassage}
+                      {#if state.itemFailure?.turnId === turn.id}
+                        <button type="button" class="quiet passage-action" aria-label={retryItemsLabel} title={state.itemFailure.retrying ? 'Checking for item changes…' : retryItemsLabel}
+                          onclick={() => coordinator.retryItems()} disabled={actionsDisabled || state.itemFailure.retrying} aria-busy={state.itemFailure.retrying}>
+                          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 11a8 8 0 1 0-2 6m2-12v6h-6M12 8v4m0 3h.01" />
+                          </svg>
+                        </button>
+                      {/if}
                       <button type="button" class="quiet passage-action" aria-label={`Fork from turn ${turn.order}`} title={`Fork from turn ${turn.order} in a new tab`}
                         onclick={() => openFork(turn.id)} disabled={actionsDisabled}>
                         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -551,7 +560,7 @@
         {/each}
         {#if state.phase === 'generating'}
           <section class="provisional" aria-label="Generating proposal" aria-busy="true">
-            <p class="passage-label" role="status">{state.preview ? 'Streaming · Provisional · Not saved'
+            <p class="passage-label" role="status">{state.checkingItems ? 'Checking for item changes · Provisional · Not saved' : state.preview ? 'Streaming · Provisional · Not saved'
               : state.diagnostics?.requests?.length === 2 ? 'Retrying with less story history…' : 'Waiting for a proposed continuation…'}</p>
             <p class="supporting model-source">{sourceLabel}</p>
             {#if state.preview}<p class="prose stream-preview">{state.preview}</p>{/if}

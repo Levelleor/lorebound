@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { browserFixture } from '../support/browser.mjs';
-import { allowModelOrigin, readRequestText, startModelServer } from '../support/model-server.mjs';
+import { allowModelOrigin, readRequestText, replyWithNoItemChanges, startModelServer } from '../support/model-server.mjs';
 
 test('Optional provider connection checks report outcomes without saving settings', async t =>
 {
@@ -18,7 +18,9 @@ test('Optional provider connection checks report outcomes without saving setting
     allowModelOrigin(response, behavior === 'cors' ? undefined : base);
     response.setHeader('Content-Type', 'application/json');
     if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
-    requests.push({ url: request.url, headers: request.headers, body: JSON.parse(requestText) });
+    const body = JSON.parse(requestText);
+    if (replyWithNoItemChanges(body, response)) return;
+    requests.push({ url: request.url, headers: request.headers, body });
     if (behavior === 'auth') { response.writeHead(401); response.end('SECRET_PROVIDER_BODY'); return; }
     if (behavior === 'model') { response.writeHead(404); response.end('SECRET_MODEL_ERROR'); return; }
     if (behavior === 'redirect') { response.writeHead(302, { Location: '/must-not-follow' }); response.end(); return; }

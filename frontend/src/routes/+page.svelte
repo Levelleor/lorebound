@@ -8,8 +8,8 @@
   import ContextSidebar from '../lib/ContextSidebar.svelte';
   import GlobalAuthorNotes from '../lib/GlobalAuthorNotes.svelte';
   import { indexRecall, recallExcerpts } from '../lib/episodicRecall';
-  import { ModelError, generateLocal, type Connections } from '../lib/models';
-  import { simulatedGeneration, type GenerationInput } from '../lib/coordinator';
+  import { ModelError, generateLocal, localItemInterpreter, type Connections } from '../lib/models';
+  import { simulatedGeneration, type GenerationInput, type GenerationOutput } from '../lib/coordinator';
   import { compactionKey, foregroundCompaction, loadStoryMemory, proactiveCompaction, runCompaction, storyMemory, type LoadedMemory } from '../lib/storyMemory';
   import { recordCompactionSample, recordNarrationSample, usageKey } from '../lib/compactionCosts';
   import type { StoryRequestDetails } from '../lib/generationDiagnostics';
@@ -146,7 +146,7 @@
     catch { /* Keep the last confirmed model settings until a read succeeds. */ }
   }
 
-  async function narrate(request: GenerationInput, signal: AbortSignal, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver): Promise<string>
+  async function narrate(request: GenerationInput, signal: AbortSignal, onProgress?: (text: string) => void, onDiagnostics?: DiagnosticsObserver): Promise<GenerationOutput>
   {
     signal.throwIfAborted();
     stopIdle();
@@ -281,7 +281,7 @@
       }
       onDiagnostics?.(attempts.length ? { ...detail, compaction: [...attempts] } : detail);
     };
-    return generateLocal(loaded.profile, request, signal, fetch, onProgress, observe, narration.style, notes, lorebook.entries,
+    const text = await generateLocal(loaded.profile, request, signal, fetch, onProgress, observe, narration.style, notes, lorebook.entries,
       memory?.parts, async (window, budget) =>
       {
         if (attempted) return;
@@ -293,6 +293,14 @@
           return storyMemory(loaded).parts;
         }
       }, recall);
+    const interpret = localItemInterpreter(profile);
+    return { text, interpretItems: async (messages, signal) =>
+    {
+      stopIdle();
+      if (idleDone) await idleDone;
+      signal.throwIfAborted();
+      return interpret(messages, signal);
+    } };
   }
 
   function modelsSaved(value: Connections)

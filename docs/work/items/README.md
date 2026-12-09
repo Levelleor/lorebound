@@ -81,3 +81,7 @@ Records are indexed here.
 - [STORY-0059: Reduce GitHub Actions artifact storage](STORY-0059-reduce-github-actions-artifact-storage.md)
 
 - [STORY-0060: Persist and replay Story item identity and placement](STORY-0060-persist-and-replay-story-item-identity-and-placement.md)
+
+- [STORY-0061: Track item pickups and handoffs from local Story prose](STORY-0061-track-item-pickups-and-handoffs-from-local-story-prose.md)
+
+- [STORY-0062: Show tracked inventory in the Items tab](STORY-0062-show-tracked-inventory-in-the-items-tab.md)
