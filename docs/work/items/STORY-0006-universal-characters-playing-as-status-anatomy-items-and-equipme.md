@@ -15,9 +15,10 @@ related:
 - PRD-0035
 - PRD-0065
 blocked: true
-blocked_reason: Requires supported typed entity events and replay for tracked character,
-  status, and inventory state. The current Story turn path only supports empty
-  event lists.
+blocked_reason: STORY-0060 provides a typed path for item names and placement.
+  Player-visible inventory still needs grounded item assertions, shared
+  character identities, and a view of the replayed placement. Character status,
+  anatomy, and equipment have their own remaining domain work.
 ---
 
 # Universal characters, Playing As, status, anatomy, items and equipment

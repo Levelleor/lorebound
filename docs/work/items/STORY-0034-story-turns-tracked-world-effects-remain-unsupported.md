@@ -8,9 +8,10 @@ depends_on:
 priority: 3
 related: []
 blocked: true
-blocked_reason: Requires grounded Story interpretation and owning entity and world reducers
-  for nonempty typed effects, including atomic persistence and deterministic
-  replay.
+blocked_reason: STORY-0060 supports atomic persistence and deterministic replay
+  for item names and placement. Normal Story proposals still need grounded
+  interpretation and stable reference resolution to produce those effects.
+  Character and location effects still need their owning reducers.
 ---
 
 # Story turns: tracked world effects remain unsupported

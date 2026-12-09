@@ -1,5 +1,5 @@
 import { readCommitResult, readSnapshot, schemaVersion, type CommitRequest, type CommitResult, type EditRequest, type Library, type Snapshot } from './library.ts';
-import { acceptedPromptHistory, documentToText, plainTextToDocument, reconstruct, type Projection, type Turn } from './story.ts';
+import { acceptedPromptHistory, documentToText, plainTextToDocument, readStoryEvent, reconstruct, type Projection, type Turn } from './story.ts';
 import { TextDraft, type DraftStatus, type DraftStorage } from './draft.ts';
 import { TextHistory, type TextSelection } from './textHistory.ts';
 import type { SaveRecovery } from './saveRecovery.ts';
@@ -88,6 +88,9 @@ function editedTurns(snapshot: Snapshot, request: EditRequest): Turn[]
   return snapshot.turns.filter(turn => request.later === 'keep' || turn.order <= target.order)
     .map(turn => turn.id !== target.id ? turn : {
       ...turn,
+      events: request.later === 'truncate' && position === 0 && turn.passages[1]
+        ? turn.events.filter(event => readStoryEvent(event)?.source.passageId !== turn.passages[1].id)
+        : turn.events,
       passages: turn.passages.filter((_passage, index) => request.later === 'keep' || index <= position)
         .map(passage => passage.id === request.passageId ? { ...passage, body: request.body } : passage)
     });

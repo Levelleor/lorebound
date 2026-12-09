@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const executable = fileURLToPath(new URL('../../../../bin/lorebound', import.meta.url));
 
-async function availablePort()
+export async function availablePort()
 {
   const socket = createServer();
   return new Promise((resolve, reject) =>

@@ -36,8 +36,7 @@ type Turn struct {
 	ID            string    `json:"id"`
 	Order         int64     `json:"order"`
 	Passages      []Passage `json:"passages"`
-	// This slice supports no world effects. Preserve unknown stored envelopes for
-	// browser fail-closed diagnostics/read-only prose; never silently drop them.
+	// Keep the raw event encoding for validation and independent prefix copies.
 	Events []json.RawMessage `json:"events"`
 }
 type CommitRequest struct {
@@ -174,7 +173,7 @@ func validDocument(doc Document) bool {
 }
 
 func validTurn(turn Turn) bool {
-	if turn.SchemaVersion != 1 || !identifier.MatchString(turn.ID) || turn.Order < 1 || (len(turn.Passages) < 1 || len(turn.Passages) > 2) || turn.Events == nil || len(turn.Events) != 0 {
+	if turn.SchemaVersion != 1 || !identifier.MatchString(turn.ID) || turn.Order < 1 || (len(turn.Passages) < 1 || len(turn.Passages) > 2) || turn.Events == nil {
 		return false
 	}
 	ids := map[string]bool{turn.ID: true}
@@ -215,9 +214,8 @@ func readHistory(ctx context.Context, tx *sql.Tx, id string, snapshot *Snapshot)
 			rows.Close()
 			return err
 		}
-		if err = json.Unmarshal([]byte(events), &turn.Events); err != nil {
-			rows.Close()
-			return ErrUnsupportedHistory
+		if err = json.Unmarshal([]byte(events), &turn.Events); err != nil || turn.Events == nil {
+			turn.Events = []json.RawMessage{nil}
 		}
 		turn.Passages = []Passage{}
 		snapshot.Turns = append(snapshot.Turns, turn)
@@ -268,26 +266,20 @@ func (s *Store) Commit(ctx context.Context, req CommitRequest) (CommitResult, er
 }
 
 func validHistory(snapshot Snapshot) bool {
+	return validateHistory(snapshot) != nil
+}
+
+func validateHistory(snapshot Snapshot) *storyHistoryValidation {
 	if int64(len(snapshot.Turns)) > snapshot.Adventure.Version {
-		return false
+		return nil
 	}
-	ids := map[string]bool{}
-	for i, turn := range snapshot.Turns {
-		if !validTurn(turn) || turn.Order != int64(i+1) {
-			return false
-		}
-		turnIDs := []string{turn.ID}
-		for _, passage := range turn.Passages {
-			turnIDs = append(turnIDs, passage.ID)
-		}
-		for _, id := range turnIDs {
-			if ids[id] {
-				return false
-			}
-			ids[id] = true
+	history := &storyHistoryValidation{passageAndTurnIDs: map[string]bool{}, eventIDs: map[string]bool{}}
+	for _, turn := range snapshot.Turns {
+		if !history.addTurn(turn) {
+			return nil
 		}
 	}
-	return true
+	return history
 }
 
 func storyReceiptKey(adventureID, operationID string) string {
@@ -374,7 +366,8 @@ func (s *Store) commit(ctx context.Context, req CommitRequest, failBeforeReceipt
 	if snapshot.Adventure.Version != req.ExpectedVersion {
 		return CommitResult{}, ErrStaleVersion
 	}
-	if !validHistory(snapshot) {
+	history := validateHistory(snapshot)
+	if history == nil {
 		return CommitResult{}, ErrUnsupportedHistory
 	}
 	turnID := req.TurnID
@@ -390,28 +383,8 @@ func (s *Store) commit(ctx context.Context, req CommitRequest, failBeforeReceipt
 			return CommitResult{}, err
 		}
 	} else {
-		if req.Turn.Order != int64(len(snapshot.Turns))+1 {
+		if !history.addTurn(req.Turn) {
 			return CommitResult{}, ErrInvalidRequest
-		}
-		for _, turn := range snapshot.Turns {
-			if turn.ID == req.Turn.ID {
-				return CommitResult{}, ErrInvalidRequest
-			}
-			for _, incoming := range req.Turn.Passages {
-				if turn.ID == incoming.ID {
-					return CommitResult{}, ErrInvalidRequest
-				}
-			}
-			for _, passage := range turn.Passages {
-				if passage.ID == req.Turn.ID {
-					return CommitResult{}, ErrInvalidRequest
-				}
-				for _, incoming := range req.Turn.Passages {
-					if passage.ID == incoming.ID {
-						return CommitResult{}, ErrInvalidRequest
-					}
-				}
-			}
 		}
 		events, err := json.Marshal(req.Turn.Events)
 		if err != nil {

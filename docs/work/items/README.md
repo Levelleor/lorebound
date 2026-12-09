@@ -79,3 +79,5 @@ Records are indexed here.
 - [STORY-0058: Automate versioned Lorebound releases](STORY-0058-automate-versioned-lorebound-releases.md)
 
 - [STORY-0059: Reduce GitHub Actions artifact storage](STORY-0059-reduce-github-actions-artifact-storage.md)
+
+- [STORY-0060: Persist and replay Story item identity and placement](STORY-0060-persist-and-replay-story-item-identity-and-placement.md)
