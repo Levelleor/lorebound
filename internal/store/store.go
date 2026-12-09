@@ -348,6 +348,15 @@ func (s *Store) Read(ctx context.Context, req ReadRequest) (Snapshot, error) {
 	if err = readHistory(ctx, tx, req.AdventureID, &result); err != nil {
 		return result, err
 	}
+	for _, turn := range result.Turns {
+		for index, raw := range turn.Events {
+			if _, valid := readStoryEffect(raw); !valid {
+				// JSON parsing can hide corruption such as duplicate keys.
+				// Send an unreadable event marker and leave the stored bytes alone.
+				turn.Events[index] = nil
+			}
+		}
+	}
 	return result, tx.Commit()
 }
 

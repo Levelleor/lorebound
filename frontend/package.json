@@ -7,6 +7,7 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test:browser": "npm run test:integration --",
     "test:integration": "node --test --test-concurrency=2 --test-timeout=120000 \"tests/integration/**/*.test.mjs\"",
+    "test:live:world": "node --test --test-timeout=180000 tests/live/world.test.mjs",
     "test:unit": "node --test --test-isolation=none \"tests/unit/**/*.test.ts\""
   },
   "devDependencies": {

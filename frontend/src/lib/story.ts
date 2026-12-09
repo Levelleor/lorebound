@@ -1,12 +1,14 @@
 import type { Snapshot } from './library.ts';
+import { applyInventoryEffect, readInventoryEffect, type InventoryEffect, type Item } from './inventory.ts';
+import { exactKeys, isID, isObject } from './valueValidation.ts';
+
+export { isID, isObject } from './valueValidation.ts';
 
 export interface TextNode { type: 'text'; text: string }
 export interface HardBreak { type: 'hard_break' }
 export interface Paragraph { type: 'paragraph'; content: (TextNode | HardBreak)[] }
 export interface PassageDocument { schemaVersion: 1; type: 'doc'; content: Paragraph[] }
 export interface Passage { id: string; source: 'authored' | 'generated'; body: PassageDocument }
-// This slice defines the envelope boundary, but supports no world-effect types.
-// Reads retain unknown events so replay can fail closed without hiding readable prose.
 export interface EventEnvelope {
   schemaVersion: number;
   id: string;
@@ -16,21 +18,14 @@ export interface EventEnvelope {
   type: string;
   payload: unknown;
 }
+export type StoryEvent = EventEnvelope & InventoryEffect & { schemaVersion: 1; domainOwner: 'core.inventory' };
 export interface Turn { schemaVersion: 1; id: string; order: number; passages: Passage[]; events: unknown[] }
 export interface Projection {
   epoch: string; adventureId: string; version: number; passages: Passage[];
+  inventory: ReadonlyMap<string, Item> | null;
   blocked: boolean; error: string;
 }
 
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-export function isID(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(value);
-}
-function exactKeys(value: Record<string, unknown>, keys: string[]): boolean {
-  return Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
-}
 export function readDocument(value: unknown): PassageDocument {
   const invalid = () => { throw new Error('invalid_passage_document'); };
   if (!isObject(value) || !exactKeys(value, ['schemaVersion', 'type', 'content']) || value.schemaVersion !== 1 || value.type !== 'doc' || !Array.isArray(value.content) || value.content.length === 0 || value.content.length > 1000) return invalid();
@@ -96,12 +91,49 @@ export function readTurns(value: unknown, version: number): Turn[]
   return value as Turn[];
 }
 
+export function readStoryEvent(raw: unknown): StoryEvent | null
+{
+  if (!isObject(raw) || !exactKeys(raw, ['schemaVersion', 'id', 'order', 'source', 'domainOwner', 'type', 'payload'])
+    || raw.schemaVersion !== 1 || raw.domainOwner !== 'core.inventory' || !isID(raw.id)
+    || typeof raw.order !== 'number' || !Number.isSafeInteger(raw.order) || raw.order < 1
+    || !isObject(raw.source) || !exactKeys(raw.source, ['turnId', 'passageId', 'origin'])) return null;
+  const { turnId, passageId, origin } = raw.source;
+  if (!isID(turnId) || !isID(passageId) || (origin !== 'authored' && origin !== 'generated')) return null;
+  const effect = readInventoryEffect(raw.type, raw.payload);
+  if (!effect) return null;
+  return { schemaVersion: 1, id: raw.id, order: raw.order, domainOwner: raw.domainOwner, source: { turnId, passageId, origin }, ...effect };
+}
+
+export function replayStoryEffects(turns: readonly Turn[]): { inventory: ReadonlyMap<string, Item> | null; unsupportedTurn: number | null }
+{
+  const inventory = new Map<string, Item>();
+  const eventIDs = new Set<string>();
+  let lastOrder = 0;
+  for (const turn of turns)
+  {
+    let lastPosition = 0;
+    for (const raw of turn.events)
+    {
+      const event = readStoryEvent(raw);
+      if (!event || event.order <= lastOrder || eventIDs.has(event.id) || event.source.turnId !== turn.id)
+        return { inventory: null, unsupportedTurn: turn.order };
+      const position = turn.passages.findIndex(passage => passage.id === event.source.passageId && passage.source === event.source.origin);
+      if (position < lastPosition) return { inventory: null, unsupportedTurn: turn.order };
+      lastPosition = position;
+      lastOrder = event.order;
+      eventIDs.add(event.id);
+      applyInventoryEffect(inventory, event);
+    }
+  }
+  return { inventory, unsupportedTurn: null };
+}
+
 export function reconstruct(snapshot: Snapshot): Projection {
   const turns = readTurns(snapshot.turns, snapshot.adventure.version);
-  const unsupported = turns.find(turn => turn.events.length > 0);
+  const { inventory, unsupportedTurn } = replayStoryEffects(turns);
   return {
     epoch: snapshot.epoch, adventureId: snapshot.adventure.id, version: snapshot.adventure.version,
-    passages: turns.flatMap(turn => turn.passages), blocked: Boolean(unsupported),
-    error: unsupported ? `This adventure contains story effects this version cannot read (turn ${unsupported.order}). Your saved prose is available read-only. Use a compatible version of Lorebound to continue.` : ''
+    passages: turns.flatMap(turn => turn.passages), inventory, blocked: unsupportedTurn !== null,
+    error: unsupportedTurn !== null ? `This adventure contains story effects this version cannot read (turn ${unsupportedTurn}). Your saved prose is available read-only. Use a compatible version of Lorebound to continue.` : ''
   };
 }

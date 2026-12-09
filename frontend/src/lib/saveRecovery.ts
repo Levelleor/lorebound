@@ -1,5 +1,5 @@
 import { schemaVersion, type CommitRequest } from './library.ts';
-import { isID, isObject, readDocument, readTurns } from './story.ts';
+import { isID, isObject, readDocument, readTurns, replayStoryEffects } from './story.ts';
 
 export interface SaveRecovery
 {
@@ -23,7 +23,7 @@ function readRequest(value: unknown, adventureId: string): CommitRequest
     if (!isObject(value.turn) || !Number.isSafeInteger(value.turn.order) || Number(value.turn.order) < 1
       || Number(value.turn.order) > Number(value.expectedVersion) + 1) return invalid();
     const turn = readTurns([{ ...value.turn, order: 1 }], 1)[0];
-    if (turn.passages.length !== 2 || turn.events.length) return invalid();
+    if (turn.passages.length !== 2 || replayStoryEffects([turn]).unsupportedTurn !== null) return invalid();
   }
   else if (value.kind === 'undo_story_turn')
   {
